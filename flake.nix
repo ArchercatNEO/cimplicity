@@ -1,0 +1,41 @@
+{
+  description = "A simple C/C++ buildsystem";
+
+  nixConfig = {
+    experimental-features = [
+      "flakes"
+      "nix-command"
+
+      "ca-derivations"
+      "dynamic-derivations"
+
+      "pipe-operators"
+    ];
+  };
+
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+  };
+
+  outputs = { self, nixpkgs }: let 
+    system = "x86_64-linux";
+    
+    pkgs = import nixpkgs {
+      inherit system;
+    };
+  in {
+    lib = import "${self}/src/lib.nix" (pkgs // {inherit self;} );
+
+    devShells."x86_64-linux".default = pkgs.mkShell {
+      name = "cimplicity";
+    };
+
+    packages."x86_64-linux" = {
+      default = (self.lib.mkDerivation {
+        pname = "ffmpeg";
+        version = "1.0.0";
+        src = "${self}/tests/headers";
+      }).dev;
+    };
+  };
+}
