@@ -8,6 +8,7 @@
 
       "ca-derivations"
       "dynamic-derivations"
+      "git-hashing"
 
       "pipe-operators"
     ];
@@ -28,6 +29,10 @@
 
     devShells."x86_64-linux".default = pkgs.mkShell {
       name = "cimplicity";
+
+      packages = [
+        pkgs.nixVersions.latest
+      ];
     };
 
     packages."x86_64-linux" = {
