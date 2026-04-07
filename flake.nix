@@ -24,6 +24,11 @@
     pkgs = import nixpkgs {
       inherit system;
     };
+
+    dotnet = pkgs.dotnetCorePackages.combinePackages [
+      pkgs.dotnetCorePackages.dotnet_11.sdk
+      pkgs.dotnetCorePackages.dotnet_9.sdk
+    ];
   in {
     lib = import "${self}/src/lib.nix" (pkgs // {inherit self;} );
 
@@ -32,6 +37,7 @@
 
       packages = [
         pkgs.nixVersions.latest
+        dotnet
       ];
     };
 
