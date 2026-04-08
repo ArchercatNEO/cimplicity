@@ -1,6 +1,6 @@
 <Solution>
   <Folder Name="/src/" />
   <Folder Name="/src/cimplicity_internal/">
-    <Project Path="src/cimplicity_internal/CimplicityInternal.csproj" />
+    <Project Path="src/cimplicity_internal/src/CimplicityInternal.csproj" />
   </Folder>
 </Solution>

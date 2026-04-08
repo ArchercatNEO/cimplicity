@@ -30,23 +30,28 @@
       pkgs.dotnetCorePackages.dotnet_9.sdk
     ];
   in {
-    lib = import "${self}/src/lib.nix" (pkgs // {inherit self;} );
+    lib = import "${self}/src/cimplicity_api/lib.nix" (pkgs // {inherit self;} );
 
     devShells."x86_64-linux".default = pkgs.mkShell {
       name = "cimplicity";
 
       packages = [
-        pkgs.nixVersions.latest
         dotnet
+        pkgs.nuget-to-json
+        pkgs.nixVersions.latest
       ];
     };
 
     packages."x86_64-linux" = {
-      default = (self.lib.mkDerivation {
+      cimplicity = pkgs.callPackage "${self}/src/cimplicity_internal/package.nix" {
+        inherit self;
+      };
+
+      default = self.lib.mkDerivation {
         pname = "ffmpeg";
         version = "1.0.0";
         src = "${self}/tests/headers";
-      }).dev;
+      };
     };
   };
 }
