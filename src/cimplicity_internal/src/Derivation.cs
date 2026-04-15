@@ -29,7 +29,15 @@ public struct Derivation
 
     // I/O
     public Dictionary<string, OutputType> outputs;
-    public Dictionary<string, string> inputs;
+    public Inputs inputs;
+}
+
+public struct Inputs
+{
+    public List<string> srcs;
+
+    // TODO: not this
+    public Dictionary<string, string> drvs;
 }
 
 [JsonDerivedType(typeof(InputAddressed))]

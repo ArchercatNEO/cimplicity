@@ -2,6 +2,7 @@
   self,
   lib,
   bash,
+  cimplicity,
   coreutils,
   rsync,
   writeScript,
@@ -13,22 +14,30 @@
     version,
     src
   }: let
-    # "configure" does not actually compile anything.
-    # It will generate one .drv per src file and one .drv for the final link.
-    # Since "out" is not actually a binary (it is a .drv) we need to use `outputOf`.
+    # Executing cimplicity does not compile anything.
+    # Instead it generates 2 derivations, "generate" and "out".
+    # "generate" is a derivation with a dynamic number of outputs (one for each file).
+    # "out" is also a derivation, with a number of inputs equal to the outputs of "generate".
+    # Therefore since "out" is itself a derivation we need `outputOf`.
     configure = derivation {
       name = "${pname}-${version}-configure";
 
       system = "x86_64-linux"; #TODO: make dynamic
 
-      builder = "cimplicity"; # TODO: package cimplicity
+      builder = "${cimplicity}/bin/cimplicity";
       args = [ src ];
+
+      outputs = [
+        "drv"
+        "generate"
+        "out"
+      ];
 
       __structuredAttrs = true;
       __contentAddressed = true;
 
-      outputHashMode = "nar";
-      outputHashAlgo = "sha256"; # TODO blake3?
+      outputHashMode = "text";
+      outputHashAlgo = "sha256";
     };
 
     # TODO: should this be a separate derivation or a part of "configure"?
@@ -56,8 +65,8 @@
     };
 
     # TODO: implement env/args wrapper
-    out = builtins.outputOf configure "out";
-  in writeScript "something.sh" ''
+    out = builtins.outputOf (builtins.unsafeDiscardOutputDependency configure) "out";
+  in writeScript "${pname}.sh" ''
       ${out}/bin/cimplicity
     '';
 }

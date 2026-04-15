@@ -3,16 +3,40 @@ using System.Text.Json;
 
 using Cimplicity;
 
+const string GCC_HASH = "hb2bs5fg5wkm04x565737qd5nh2hy5nk-gcc-wrapper-15.2.0";
 const string GCC_PATH = "/nix/store/hb2bs5fg5wkm04x565737qd5nh2hy5nk-gcc-wrapper-15.2.0/bin";
+
+
+
 const string OUT_PLACEHOLDER = "/1rz4g4znpzjwh1xymhjpm42vipw92pr73vdgl6xs1hycac8kf2n9";
 
+// TODO: configure json serializers further.
+JsonSerializerOptions terseOptions = new()
+{
+    IncludeFields = true,
+};
+
+JsonSerializerOptions options = new()
+{
+    IncludeFields = true,
+    WriteIndented = true,
+};
+
+// TODO: support more arguments
 if (args.Length == 0)
 {
     Console.Error.WriteLine("Missing path argument");
     return -1;
 }
 
-string root = Directory.GetCurrentDirectory() + "/" + args[0];
+// Make the path absolute if it is not already absolute.
+string root = args[0];
+if (!Path.IsPathRooted(root))
+{
+    root = Directory.GetCurrentDirectory() + "/" + root;
+}
+
+// TODO optimise significantly
 List<string> GetFiles(string src)
 {
     string[] files = Directory.GetFiles(src);
@@ -59,7 +83,12 @@ foreach (string subpath in GetFiles(root))
         {
             {"out", new ContentAddressedFloating("nar", "sha256")}
         },
-        inputs = []
+        inputs = new()
+        {
+            srcs = [
+                GCC_HASH
+            ],
+        }
     };
 
     ObjectWrapper wrapper = new()
@@ -71,39 +100,36 @@ foreach (string subpath in GetFiles(root))
     objects.Add(wrapper);
 }
 
+// Stage 1: Create a derivation which generates a .drv for each file.
+
+// If $drv exists, we are in the nix builder.
+// Otherwise write to the assumed impure path
+string? drvRoot = Environment.GetEnvironmentVariable("drv");
+drvRoot ??= $"{Directory.GetCurrentDirectory()}/artifacts/drv/";
+
 StringBuilder script = new();
 Dictionary<string, OutputType> outputs = new();
-Dictionary<string, string> env = new()
-{
-    { "src", "your mum" }
-};
-
-JsonSerializerOptions terseOptions = new()
-{
-    IncludeFields = true,
-};
-
-// TODO: configure derivation
-JsonSerializerOptions options = new()
-{
-    IncludeFields = true,
-    WriteIndented = true,
-};
+Dictionary<string, string> env = new();
 
 foreach (ObjectWrapper wrapper in objects)
 {
-    // 
-    outputs.Add(wrapper.name, new ContentAddressedFixed("text", "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAa"));
-    env.Add(wrapper.name, wrapper.Placeholder());
+    // Write .drv to $drv
+    string drvPath = drvRoot + $"{wrapper.name}.drv";
+    string drvJson = JsonSerializer.Serialize(wrapper.drv, terseOptions);
+    File.WriteAllText(drvPath, drvJson);
 
-    string json = JsonSerializer.Serialize(wrapper.drv, terseOptions);
-    script.Append($"echo {json} > ${wrapper.name}\n");
+    // Add .drv as an output of stage1.
+    // TODO: calculate hash of .drv
+    outputs.Add(wrapper.name, new ContentAddressedFixed("text", "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));
+    env.Add(wrapper.name, wrapper.Placeholder());
+    script.Append($"cp $drv/{wrapper.name}.drv ${wrapper.name}\n");
 }
 
-Derivation build = new()
+// TODO inputs (coreutils)
+Derivation stage1 = new()
 {
     version = 4,
-    name = "cimplicity-configure",
+    name = "cimplicity-stage1",
     system = "x86_64-linux",
     builder = "/bin/sh",
     args = [
@@ -112,20 +138,34 @@ Derivation build = new()
     ],
     env = env,
     outputs = outputs,
-    inputs = []
+    inputs = new()
+    {
+
+    }
 };
 
+string stage1Path = $"{Directory.GetCurrentDirectory()}/artifacts/drv/cimplicity.drv";
+string stage1Json = JsonSerializer.Serialize(stage1, options);
+File.WriteAllText(stage1Path, stage1Json);
 
+// Stage 2: Create a derivation which uses all previous .drvs as inputs to compile the final binary.
 
-foreach (ObjectWrapper wrapper in objects)
+Derivation stage2 = new()
 {
-    string path = $"{Directory.GetCurrentDirectory()}/artifacts/drv/{wrapper.name}.drv";
-    string json = JsonSerializer.Serialize(wrapper.drv, options);
-    File.WriteAllText(path, json);
-}
+    version = 4,
+    name = "cimplicity-stage2",
+    system = "x86_64-linux",
+    builder = "/bin/sh",
+    args = [
+        "-c",
+        script.ToString(),
+    ],
+    env = env,
+    outputs = outputs,
+    inputs = new()
+    {
 
-string build_path = $"{Directory.GetCurrentDirectory()}/artifacts/drv/cimplicity.drv";
-string build_json = JsonSerializer.Serialize(build, options);
-File.WriteAllText(build_path, build_json);
+    }
+};
 
 return 0;
