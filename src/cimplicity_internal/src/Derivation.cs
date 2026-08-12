@@ -32,12 +32,17 @@ public struct Derivation
     public Inputs inputs;
 }
 
+public struct Output
+{
+    public Dictionary<string, Output> dynamicOutputs;
+    public List<string> outputs;
+}
+
 public struct Inputs
 {
     public List<string> srcs;
 
-    // TODO: not this
-    public Dictionary<string, string> drvs;
+    public Dictionary<string, Output> drvs;
 }
 
 [JsonDerivedType(typeof(InputAddressed))]
@@ -47,4 +52,4 @@ public abstract record OutputType;
 
 public record InputAddressed(string path) : OutputType;
 public record ContentAddressedFixed(string method, string hash) : OutputType;
-public record ContentAddressedFloating(string method, string hashAlgorithm) : OutputType;
+public record ContentAddressedFloating(string method, string hashAlgo) : OutputType;

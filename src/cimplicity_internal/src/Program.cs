@@ -1,28 +1,70 @@
-﻿using System.Text;
+﻿using System.Diagnostics;
 using System.Text.Json;
 
 using Cimplicity;
 
-const string GCC_HASH = "hb2bs5fg5wkm04x565737qd5nh2hy5nk-gcc-wrapper-15.2.0";
-const string GCC_PATH = "/nix/store/hb2bs5fg5wkm04x565737qd5nh2hy5nk-gcc-wrapper-15.2.0/bin";
+// Stage 1: read env vars.
+// TODO: add exception handling
 
-
-
-const string OUT_PLACEHOLDER = "/1rz4g4znpzjwh1xymhjpm42vipw92pr73vdgl6xs1hycac8kf2n9";
-
-// TODO: configure json serializers further.
-JsonSerializerOptions terseOptions = new()
+JsonSerializerOptions desererialiseOptions = new()
 {
-    IncludeFields = true,
+    IncludeFields = true
 };
 
-JsonSerializerOptions options = new()
+JsonSerializerOptions serialiseOptions = new()
 {
     IncludeFields = true,
     WriteIndented = true,
 };
 
-// TODO: support more arguments
+Configuration? configuration = null;
+
+// In the Nix sandbox $NIX_ATTRS_JSON_FILE is the only env var we can trust exists.
+
+// Default stateful path
+// TODO: configurable "artifacts" path
+string outPath = "./artifacts/drv/ffmpreg-link.drv";
+
+string? nixStructuredAttrsPath = Environment.GetEnvironmentVariable("NIX_ATTRS_JSON_FILE");
+if (nixStructuredAttrsPath != null)
+{
+    string structredAttrs = File.ReadAllText(nixStructuredAttrsPath);
+    Console.WriteLine(structredAttrs);
+
+    FileStream structuredAttrsFile = File.Open(nixStructuredAttrsPath, FileMode.Open, FileAccess.Read);
+    StructuredAttrs? structuredAttrs = JsonSerializer.Deserialize<StructuredAttrs>(structuredAttrsFile, desererialiseOptions);
+    if (structuredAttrs == null)
+    {
+        Console.Error.WriteLine("NIX_ATTRS_JSON_FILE contains invalid json.");
+        return -1;
+    }
+
+    Debug.Assert(structuredAttrs.configuration != null);
+    Debug.Assert(structuredAttrs.outputs != null);
+
+    configuration = structuredAttrs.configuration;
+    outPath = structuredAttrs.outputs.@out;
+}
+
+// Outside the Nix sandbox (and only outside) $NIX_PARAMETERS will exist.
+string? configurationPath = Environment.GetEnvironmentVariable("NIX_PARAMETERS");
+if (configurationPath != null)
+{
+    FileStream configurationFile = File.Open(configurationPath, FileMode.Open, FileAccess.Read);
+    configuration = JsonSerializer.Deserialize<Configuration>(configurationFile, desererialiseOptions);
+    if (configuration == null)
+    {
+        Console.Error.WriteLine("NIX_PARAMETERS contains invalid json.");
+        return -1;
+    }
+}
+
+Debug.Assert(configuration != null, "Exactly one of NIX_ATTRS_JSON_FILE or NIX_PARAMETERS must be set.");
+Debug.Assert(configuration.src != null, "src is null");
+Debug.Assert(configuration.nix != null, "src is null");
+Debug.Assert(configuration.gcc != null, "gcc is null");
+
+// Read parameters which may override previous configuration
 if (args.Length == 0)
 {
     Console.Error.WriteLine("Missing path argument");
@@ -36,136 +78,41 @@ if (!Path.IsPathRooted(root))
     root = Directory.GetCurrentDirectory() + "/" + root;
 }
 
-// TODO optimise significantly
-List<string> GetFiles(string src)
+// Stage 2: create derivations for each source file
+
+DerivationBuilder builder = new(configuration, outPath, serialiseOptions);
+
+List<string> directoryStack = [root];
+while (directoryStack.Count != 0)
 {
-    string[] files = Directory.GetFiles(src);
-    List<string> extended = Directory.GetDirectories(src)
-        .SelectMany(GetFiles)
-        .ToList();
+    string directory = directoryStack.Last();
+    directoryStack.RemoveAt(directoryStack.Count - 1);
 
-    extended.AddRange(files);
-    return extended;
-}
+    string[] directories = Directory.GetDirectories(directory);
+    directoryStack.AddRange(directories);
 
-List<ObjectWrapper> objects = [];
-foreach (string subpath in GetFiles(root))
-{
-    string extension = Path.GetExtension(subpath);
-    if (extension != ".c")
+    string[] files = Directory.GetFiles(directory);
+    foreach (string filePath in files)
     {
-        // TODO: other c/c++ extensions
-        Console.Error.WriteLine("Skipping file " + subpath);
-        continue;
-    }
-
-    string relative = Path.GetRelativePath(root, subpath);
-    string name = Path.ChangeExtension(relative, null).Replace('/', '_');
-    Console.WriteLine(name);
-
-    Derivation drv = new()
-    {
-        version = 4,
-        name = "cimplicity-" + name,
-        system = "x86_64-linux",
-        builder = GCC_PATH,
-        args = [
-            $"$src/{relative}",
-            "-o",
-            "$out"
-        ],
-        env = new()
+        string extension = Path.GetExtension(filePath);
+        if (extension == ".c")
         {
-            {"src", "your mum"},
-            {"out", OUT_PLACEHOLDER}
-        },
-        outputs = new()
-        {
-            {"out", new ContentAddressedFloating("nar", "sha256")}
-        },
-        inputs = new()
-        {
-            srcs = [
-                GCC_HASH
-            ],
+            // TODO: other c/c++ extensions
+            string relative = Path.GetRelativePath(root, filePath);
+            builder.AddObject(relative);
         }
-    };
-
-    ObjectWrapper wrapper = new()
-    {
-        name = name,
-        drv = drv
-    };
-
-    objects.Add(wrapper);
+        else if (extension == ".h")
+        {
+            // Header files are expected in c projects
+            // TODO: should we also handle generating $dev here?
+        }
+        else
+        {
+            Console.Error.WriteLine("Unknown file extension " + filePath);
+        }
+    }
 }
 
-// Stage 1: Create a derivation which generates a .drv for each file.
-
-// If $drv exists, we are in the nix builder.
-// Otherwise write to the assumed impure path
-string? drvRoot = Environment.GetEnvironmentVariable("drv");
-drvRoot ??= $"{Directory.GetCurrentDirectory()}/artifacts/drv/";
-
-StringBuilder script = new();
-Dictionary<string, OutputType> outputs = new();
-Dictionary<string, string> env = new();
-
-foreach (ObjectWrapper wrapper in objects)
-{
-    // Write .drv to $drv
-    string drvPath = drvRoot + $"{wrapper.name}.drv";
-    string drvJson = JsonSerializer.Serialize(wrapper.drv, terseOptions);
-    File.WriteAllText(drvPath, drvJson);
-
-    // Add .drv as an output of stage1.
-    // TODO: calculate hash of .drv
-    outputs.Add(wrapper.name, new ContentAddressedFixed("text", "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));
-    env.Add(wrapper.name, wrapper.Placeholder());
-    script.Append($"cp $drv/{wrapper.name}.drv ${wrapper.name}\n");
-}
-
-// TODO inputs (coreutils)
-Derivation stage1 = new()
-{
-    version = 4,
-    name = "cimplicity-stage1",
-    system = "x86_64-linux",
-    builder = "/bin/sh",
-    args = [
-        "-c",
-        script.ToString(),
-    ],
-    env = env,
-    outputs = outputs,
-    inputs = new()
-    {
-
-    }
-};
-
-string stage1Path = $"{Directory.GetCurrentDirectory()}/artifacts/drv/cimplicity.drv";
-string stage1Json = JsonSerializer.Serialize(stage1, options);
-File.WriteAllText(stage1Path, stage1Json);
-
-// Stage 2: Create a derivation which uses all previous .drvs as inputs to compile the final binary.
-
-Derivation stage2 = new()
-{
-    version = 4,
-    name = "cimplicity-stage2",
-    system = "x86_64-linux",
-    builder = "/bin/sh",
-    args = [
-        "-c",
-        script.ToString(),
-    ],
-    env = env,
-    outputs = outputs,
-    inputs = new()
-    {
-
-    }
-};
+builder.LinkObjects();
 
 return 0;

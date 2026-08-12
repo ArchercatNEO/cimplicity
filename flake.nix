@@ -13,21 +13,34 @@
     };
 
     dotnet = pkgs.dotnetCorePackages.combinePackages [
-      pkgs.dotnetCorePackages.dotnet_11.sdk
+      pkgs.dotnetCorePackages.dotnet_10.sdk
       pkgs.dotnetCorePackages.dotnet_9.sdk
+      pkgs.dotnetCorePackages.dotnet_8.sdk
     ];
+
+    lib = pkgs.callPackage "${self}/src/cimplicity_api/lib.nix" ({
+      inherit self;
+    } // packages);
 
     packages = {
       cimplicity = pkgs.callPackage "${self}/src/cimplicity_internal/package.nix" {
         inherit self;
       };
+
+      ffmpreg = lib.mkDerivation {
+        pname = "ffmpreg";
+        version = "1.0.0";
+        src = "${self}/tests/ffmpreg";
+      };
     };
 
-    lib = pkgs.callPackage "${self}/src/cimplicity_api/lib.nix" ({
-      inherit self;
-    } // packages);
+    configuration = lib.makeConfiguration {
+      src = "${self}/tests/ffmpreg";
+    };
   in {
-    inherit lib packages;
+    inherit lib;
+
+    packages."${system}" = packages;
 
     devShells."${system}".default = pkgs.mkShell {
       name = "cimplicity";
@@ -37,6 +50,10 @@
         pkgs.nuget-to-json
         pkgs.nixVersions.latest
       ];
+
+      env = {
+        NIX_PARAMETERS = (pkgs.writers.writeJSON "configuration.json" configuration).outPath;
+      };
     };
   };
 }
