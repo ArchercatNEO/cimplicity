@@ -1,5 +1,19 @@
 namespace Cimplicity;
 
+public class StructuredAttrs
+{
+    public required string System { get; set; }
+    public required StructuredOutputs Outputs { get; set; }
+    public required Configuration Configuration { get; set; }
+}
+
+public class StructuredOutputs
+{
+    public required string Out { get; set; }
+    public string? Obj { get; set; }
+    public string? Bin { get; set; }
+}
+
 public class Configuration
 {
     const string NIX_STORE = "/nix/store/";
@@ -34,13 +48,3 @@ public class Configuration
     }
 }
 
-public class StructuredAttrs
-{
-    public required Configuration configuration;
-    public required StructuredOutputs outputs;
-}
-
-public class StructuredOutputs
-{
-    public required string @out;
-}

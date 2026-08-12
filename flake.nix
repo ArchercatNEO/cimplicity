@@ -18,24 +18,36 @@
       pkgs.dotnetCorePackages.dotnet_8.sdk
     ];
 
-    lib = pkgs.callPackage "${self}/src/cimplicity_api/lib.nix" ({
-      inherit self;
-    } // packages);
+    lib = {
+      mkDerivation = pkgs.callPackage "${self}/src/cimplicity_api/make_derivation.nix" ({
+        inherit self;
+      } // packages);
+    };
+
+    ffmpreg = lib.mkDerivation {
+      pname = "ffmpreg";
+      version = "1.0.0";
+      src = "${self}/tests/ffmpreg";
+    };
 
     packages = {
       cimplicity = pkgs.callPackage "${self}/src/cimplicity_internal/package.nix" {
         inherit self;
       };
 
-      ffmpreg = lib.mkDerivation {
-        pname = "ffmpreg";
-        version = "1.0.0";
-        src = "${self}/tests/ffmpreg";
-      };
+      ffmpreg = builtins.outputOf (builtins.unsafeDiscardOutputDependency ffmpreg) "out";
     };
 
-    configuration = lib.makeConfiguration {
-      src = "${self}/tests/ffmpreg";
+    structuredAttrs = builtins.toJSON {
+      inherit system;
+      
+      outputs = {
+        out = "./artifacts";
+        obj = "./artifacts/obj/ffmpreg";
+        bin = "./artifacts/bin/ffmpreg";
+      };
+
+      configuration = ffmpreg.configuration;
     };
   in {
     inherit lib;
@@ -52,7 +64,10 @@
       ];
 
       env = {
-        NIX_PARAMETERS = (pkgs.writers.writeJSON "configuration.json" configuration).outPath;
+        NIX_ATTRS_LOCAL_JSON_FILE = (pkgs.writeTextFile {
+          name = "structuredAttrs.json";
+          text = structuredAttrs;
+        }).outPath;
       };
     };
   };

@@ -4,7 +4,68 @@ using System.Text.Json;
 
 namespace Cimplicity;
 
-public class DerivationBuilder
+public interface DerivationBuilder
+{
+    public void AddObject(string filePath);
+    public void LinkObjects();
+}
+
+public class DerivationBuilderLocal : DerivationBuilder
+{
+    string projectRoot;
+    string packageRoot;
+    string objRoot;
+    string binRoot;
+    List<string> objects;
+
+    public DerivationBuilderLocal(string packageRoot, string objRoot, string binRoot)
+    {
+        this.packageRoot = packageRoot;
+        this.objRoot = objRoot;
+        this.binRoot = binRoot;
+        this.objects = new List<string>();
+    }
+
+    public void AddObject(string filePath)
+    {
+        string srcPath = packageRoot + filePath;
+        string objPath = objRoot + "/" + filePath + ".o";
+
+        DirectoryInfo? objDir = Directory.GetParent(objPath);
+        Debug.Assert(objDir != null);
+        objDir.Create();
+
+        Process compile = new Process();
+        compile.StartInfo.FileName = "gcc";
+        compile.StartInfo.Arguments = $"{srcPath} -c -o {objPath}";
+        compile.Start();
+        compile.WaitForExit();
+
+        objects.Add(objPath);
+    }
+
+    public void LinkObjects()
+    {
+        string executablePath = binRoot + "/" + "ffmpreg";
+        DirectoryInfo? executableDir = Directory.GetParent(executablePath);
+        Debug.Assert(executableDir != null);
+        executableDir.Create();
+
+        StringBuilder objects = new();
+        foreach (string objectPath in this.objects)
+        {
+            objects.Append(objectPath + " ");
+        }
+
+        Process compile = new Process();
+        compile.StartInfo.FileName = "gcc";
+        compile.StartInfo.Arguments = $"-o {executablePath} {objects}";
+        compile.Start();
+        compile.WaitForExit();
+    }
+}
+
+public class DerivationBuilderNix : DerivationBuilder
 {
     // Fields common to all derivations
     string packageName;
@@ -31,7 +92,7 @@ public class DerivationBuilder
     string srcPath;
     string outPath;
 
-    public DerivationBuilder(Configuration configuration, string outPath, JsonSerializerOptions jsonOptions)
+    public DerivationBuilderNix(Configuration configuration, string outPath, JsonSerializerOptions jsonOptions)
     {
         packageName = configuration.name;
         system = "x86_64-linux"; // TODO
