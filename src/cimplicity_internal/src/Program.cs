@@ -55,7 +55,7 @@ if (localBuild)
 {
     // We are performing a build outside the nix sandbox.
     string projectRoot = Directory.GetCurrentDirectory();
-    builder = new DerivationBuilderLocal(projectRoot, srcPrefix, structuredAttrs.Outputs.Obj!, structuredAttrs.Outputs.Bin!);
+    builder = new DerivationBuilderLocal(projectRoot, srcPrefix, structuredAttrs.Outputs.Obj!, structuredAttrs.Outputs.Bin!, structuredAttrs.Configuration);
 }
 else
 {

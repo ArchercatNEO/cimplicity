@@ -7,7 +7,8 @@
 {
   pname,
   version,
-  src
+  src,
+  runtimeDependencies,
 }: derivation {
   # Executing cimplicity does not compile anything.
   # It adds one .drv per source file to the nix store
@@ -33,6 +34,8 @@
     # Needed for gcc $file -o $out
     gcc.out = gcc.outPath;
     gcc.drv = gcc.drvPath;
+
+    dependencies = runtimeDependencies;
   };
 
   __structuredAttrs = true;

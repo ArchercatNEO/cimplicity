@@ -16,17 +16,29 @@ public class DerivationBuilderLocal : DerivationBuilder
     string srcPrefix;
     string objPrefix;
     string binPrefix;
+    List<string> ccArgs;
+    List<string> linkArgs;
     List<string> objects;
     List<CompileCommand> compileCommands;
 
-    public DerivationBuilderLocal(string projectRoot, string srcPrefix, string objPrefix, string binPrefix)
+    public DerivationBuilderLocal(string projectRoot, string srcPrefix, string objPrefix, string binPrefix, Configuration configuration)
     {
         this.projectRoot = projectRoot;
         this.srcPrefix = srcPrefix;
         this.objPrefix = objPrefix;
         this.binPrefix = binPrefix;
+        this.ccArgs = new List<string>();
+        this.linkArgs = new List<string>();
         this.objects = new List<string>();
         this.compileCommands = new List<CompileCommand>();
+
+        ccArgs.Add("-c");
+
+        foreach (var (name, dependency) in configuration.Dependencies)
+        {
+            ccArgs.Add($"-isystem {dependency.IncludePath}");
+            linkArgs.Add($"-L{dependency.LibPath} -l{name}");
+        }
     }
 
     public void AddObject(string filePath)
@@ -38,9 +50,12 @@ public class DerivationBuilderLocal : DerivationBuilder
         Debug.Assert(objDir != null);
         objDir.Create();
 
+        string args = string.Join(' ', ccArgs);
+        args += $" -o {objPath} {srcPath}";
+
         Process compile = new Process();
         compile.StartInfo.FileName = "gcc";
-        compile.StartInfo.Arguments = $"-o {objPath} -c {srcPath}";
+        compile.StartInfo.Arguments = args;
         compile.Start();
         compile.WaitForExit();
 
@@ -48,7 +63,7 @@ public class DerivationBuilderLocal : DerivationBuilder
 
         CompileCommand command = new()
         {
-            Command = $"gcc -o {objPath} -c {srcPath}",
+            Command = $"gcc {args}",
             Directory = projectRoot,
             File = srcPath,
             Output = objPath
@@ -64,6 +79,8 @@ public class DerivationBuilderLocal : DerivationBuilder
         Debug.Assert(executableDir != null);
         executableDir.Create();
 
+        string args = string.Join(' ', linkArgs);
+
         StringBuilder objects = new();
         foreach (string objectPath in this.objects)
         {
@@ -72,13 +89,14 @@ public class DerivationBuilderLocal : DerivationBuilder
 
         Process compile = new Process();
         compile.StartInfo.FileName = "gcc";
-        compile.StartInfo.Arguments = $"-o {executablePath} {objects}";
+        compile.StartInfo.Arguments = $"-o {executablePath} {args} {objects}";
         compile.Start();
         compile.WaitForExit();
 
         JsonSerializerOptions options = new()
         {
             WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         };
 
         string compileCommands = JsonSerializer.Serialize(this.compileCommands, options);

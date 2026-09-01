@@ -28,6 +28,14 @@
       pname = "ffmpreg";
       version = "1.0.0";
       src = "${self}/tests/ffmpreg";
+
+      runtimeDependencies = {
+        dav1d = {
+          drvPath = pkgs.dav1d.drvPath;
+          libPath = pkgs.dav1d.outPath + "/lib";
+          includePath = pkgs.dav1d.dev.outPath + "/include";
+        };
+      };
     };
 
     packages = {

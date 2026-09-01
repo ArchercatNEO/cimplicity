@@ -23,6 +23,7 @@ public class Configuration
 
     public required string nix;
     public required Dictionary<string, string> gcc;
+    public required Dictionary<string, Dependency> Dependencies { get; set; }
 
     public string SrcPath()
     {
@@ -48,3 +49,9 @@ public class Configuration
     }
 }
 
+public class Dependency
+{
+    public required string DrvPath { get; set; }
+    public required string LibPath { get; set; }
+    public required string IncludePath { get; set; }
+}

@@ -1,5 +1,7 @@
 #include <stdio.h>
 
+#include <dav1d/dav1d.h>
+
 #include "codecs/av1.h"
 #include "codecs/h264.h"
 #include "codecs/h265.h"
