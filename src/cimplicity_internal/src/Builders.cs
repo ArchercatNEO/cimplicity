@@ -13,23 +13,26 @@ public interface DerivationBuilder
 public class DerivationBuilderLocal : DerivationBuilder
 {
     string projectRoot;
-    string packageRoot;
-    string objRoot;
-    string binRoot;
+    string srcPrefix;
+    string objPrefix;
+    string binPrefix;
     List<string> objects;
+    List<CompileCommand> compileCommands;
 
-    public DerivationBuilderLocal(string packageRoot, string objRoot, string binRoot)
+    public DerivationBuilderLocal(string projectRoot, string srcPrefix, string objPrefix, string binPrefix)
     {
-        this.packageRoot = packageRoot;
-        this.objRoot = objRoot;
-        this.binRoot = binRoot;
+        this.projectRoot = projectRoot;
+        this.srcPrefix = srcPrefix;
+        this.objPrefix = objPrefix;
+        this.binPrefix = binPrefix;
         this.objects = new List<string>();
+        this.compileCommands = new List<CompileCommand>();
     }
 
     public void AddObject(string filePath)
     {
-        string srcPath = packageRoot + filePath;
-        string objPath = objRoot + "/" + filePath + ".o";
+        string srcPath = srcPrefix + filePath;
+        string objPath = objPrefix + "/" + filePath + ".o";
 
         DirectoryInfo? objDir = Directory.GetParent(objPath);
         Debug.Assert(objDir != null);
@@ -37,16 +40,26 @@ public class DerivationBuilderLocal : DerivationBuilder
 
         Process compile = new Process();
         compile.StartInfo.FileName = "gcc";
-        compile.StartInfo.Arguments = $"{srcPath} -c -o {objPath}";
+        compile.StartInfo.Arguments = $"-o {objPath} -c {srcPath}";
         compile.Start();
         compile.WaitForExit();
 
         objects.Add(objPath);
+
+        CompileCommand command = new()
+        {
+            Command = $"gcc -o {objPath} -c {srcPath}",
+            Directory = projectRoot,
+            File = srcPath,
+            Output = objPath
+        };
+
+        compileCommands.Add(command);
     }
 
     public void LinkObjects()
     {
-        string executablePath = binRoot + "/" + "ffmpreg";
+        string executablePath = binPrefix + "/" + "ffmpreg";
         DirectoryInfo? executableDir = Directory.GetParent(executablePath);
         Debug.Assert(executableDir != null);
         executableDir.Create();
@@ -62,6 +75,14 @@ public class DerivationBuilderLocal : DerivationBuilder
         compile.StartInfo.Arguments = $"-o {executablePath} {objects}";
         compile.Start();
         compile.WaitForExit();
+
+        JsonSerializerOptions options = new()
+        {
+            WriteIndented = true,
+        };
+
+        string compileCommands = JsonSerializer.Serialize(this.compileCommands, options);
+        File.WriteAllText("./artifacts/compile_commands.json", compileCommands);
     }
 }
 

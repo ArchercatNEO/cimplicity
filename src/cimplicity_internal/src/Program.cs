@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using System.Text.Json;
+﻿using System.Text.Json;
 
 using Cimplicity;
 
@@ -48,19 +47,15 @@ if (args.Length == 0)
     return -1;
 }
 
-// Make the path absolute if it is not already absolute.
-string root = args[0];
-if (!Path.IsPathRooted(root))
-{
-    root = Directory.GetCurrentDirectory() + "/" + root;
-}
+string srcPrefix = args[0];
 
 // Create either a local builder or a sandboxed builder.
 DerivationBuilder builder;
 if (localBuild)
 {
     // We are performing a build outside the nix sandbox.
-    builder = new DerivationBuilderLocal(root, structuredAttrs.Outputs.Obj!, structuredAttrs.Outputs.Bin!);
+    string projectRoot = Directory.GetCurrentDirectory();
+    builder = new DerivationBuilderLocal(projectRoot, srcPrefix, structuredAttrs.Outputs.Obj!, structuredAttrs.Outputs.Bin!);
 }
 else
 {
@@ -68,7 +63,7 @@ else
     builder = new DerivationBuilderNix(structuredAttrs.Configuration, structuredAttrs.Outputs.Out, serialiseOptions);
 }
 
-List<string> directoryStack = [root];
+List<string> directoryStack = [srcPrefix];
 while (directoryStack.Count != 0)
 {
     string directory = directoryStack.Last();
@@ -84,7 +79,7 @@ while (directoryStack.Count != 0)
         if (extension == ".c")
         {
             // TODO: other c/c++ extensions
-            string relative = Path.GetRelativePath(root, filePath);
+            string relative = Path.GetRelativePath(srcPrefix, filePath);
             builder.AddObject(relative);
         }
         else if (extension == ".h")
