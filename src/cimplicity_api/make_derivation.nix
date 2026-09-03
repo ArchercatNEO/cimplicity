@@ -4,30 +4,36 @@
   nix,
   ...
 }:
-{
-  pname,
-  version,
-  src,
-  runtimeDependencies,
-}: derivation {
+pkgs: path:
+let
+  manifest = import (path + "/package.nix");
+  
+  expandDependency = name: value: let
+      pkg = builtins.getAttr name pkgs;
+    in assert pkg.version == value; {
+      drvPath = pkg.drvPath;
+      libPath = pkg.outPath + "/lib";
+      includePath = pkg.dev.outPath + "/include";
+    };
+in derivation {
   # Executing cimplicity does not compile anything.
   # It adds one .drv per source file to the nix store
   # (using recursive-nix) and writes the final link
   # step to $out
-  name = "${pname}-${version}-configure.drv";
+  name = "${manifest.pname}-${manifest.version}-configure.drv";
 
   system = "x86_64-linux"; #TODO: make dynamic
 
   builder = "${cimplicity}/bin/cimplicity";
-  args = [ src ];
+  args = [ (path + "/src") ];
 
   outputs = [
     "out"
   ];
 
   configuration = {
-    name = pname;
-    inherit src;
+    name = manifest.pname;
+    src = path + "/src";
 
     nix = nix.outPath;
     
@@ -35,7 +41,8 @@
     gcc.out = gcc.outPath;
     gcc.drv = gcc.drvPath;
 
-    dependencies = runtimeDependencies;
+    dependencies = manifest.runtimeDependencies
+      |> builtins.mapAttrs expandDependency;
   };
 
   __structuredAttrs = true;

@@ -24,19 +24,7 @@
       } // packages);
     };
 
-    ffmpreg = lib.mkDerivation {
-      pname = "ffmpreg";
-      version = "1.0.0";
-      src = "${self}/tests/ffmpreg";
-
-      runtimeDependencies = {
-        dav1d = {
-          drvPath = pkgs.dav1d.drvPath;
-          libPath = pkgs.dav1d.outPath + "/lib";
-          includePath = pkgs.dav1d.dev.outPath + "/include";
-        };
-      };
-    };
+    ffmpreg = lib.mkDerivation pkgs "${self}/tests/ffmpreg";
 
     packages = {
       cimplicity = pkgs.callPackage "${self}/src/cimplicity_internal/package.nix" {
@@ -76,6 +64,8 @@
           name = "structuredAttrs.json";
           text = structuredAttrs;
         }).outPath;
+
+        DOTNET_ROOT = (dotnet.outPath + "/share/dotnet");
       };
     };
   };

@@ -36,14 +36,14 @@ public class DerivationBuilderLocal : DerivationBuilder
 
         foreach (var (name, dependency) in configuration.Dependencies)
         {
-            ccArgs.Add($"-isystem {dependency.IncludePath}");
+            ccArgs.Add($"-isystem{dependency.IncludePath}");
             linkArgs.Add($"-L{dependency.LibPath} -l{name}");
         }
     }
 
     public void AddObject(string filePath)
     {
-        string srcPath = srcPrefix + filePath;
+        string srcPath = srcPrefix + "/" + filePath;
         string objPath = objPrefix + "/" + filePath + ".o";
 
         DirectoryInfo? objDir = Directory.GetParent(objPath);
@@ -52,6 +52,7 @@ public class DerivationBuilderLocal : DerivationBuilder
 
         string args = string.Join(' ', ccArgs);
         args += $" -o {objPath} {srcPath}";
+        Console.WriteLine("gcc " + args);
 
         Process compile = new Process();
         compile.StartInfo.FileName = "gcc";
@@ -119,6 +120,7 @@ public class DerivationBuilderNix : DerivationBuilder
     Dictionary<string, OutputType> objOutputs;
     List<string> objInputSrcs;
     Dictionary<string, Output> objInputDrvs;
+    List<string> ccArgs;
 
     // Link derivation fields
     List<string> linkArgs;
@@ -165,6 +167,11 @@ public class DerivationBuilderNix : DerivationBuilder
 
         string outPlaceholder = hasher.PlaceholderStandard("out");
 
+        ccArgs = new List<string>();
+        ccArgs.Add("-c");
+        ccArgs.Add("-o");
+        ccArgs.Add(outPlaceholder);
+
         linkArgs = new();
         linkArgs.Add("-o");
         linkArgs.Add(outPlaceholder);
@@ -181,8 +188,14 @@ public class DerivationBuilderNix : DerivationBuilder
 
         this.srcPath = configuration.src;
         this.outPath = outPath;
-    }
 
+        foreach (var (name, dependency) in configuration.Dependencies)
+        {
+            ccArgs.Add($"-isystem{dependency.IncludePath}");
+            linkArgs.Add($"-L{dependency.LibPath}");
+            linkArgs.Add($"-l{name}");
+        }
+    }
 
     /// <summary>
     /// 68 +- 1
@@ -192,7 +205,8 @@ public class DerivationBuilderNix : DerivationBuilder
         string flatFilePath = srcFilePath.Replace('/', '-');
         string saltedOutputName = "obj-" + flatFilePath + ".o";
 
-        string outPlaceholder = hasher.PlaceholderStandard("out");
+        List<string> args = [..ccArgs, $"{srcPath}/{srcFilePath}"];
+        Console.WriteLine(string.Join(' ', args));
 
         Derivation drv = new()
         {
@@ -200,12 +214,7 @@ public class DerivationBuilderNix : DerivationBuilder
             name = $"{packageName}-{saltedOutputName}",
             system = system,
             builder = gccPath,
-            args = [
-                "-c",
-                "-o",
-                outPlaceholder,
-                $"{srcPath}/{srcFilePath}"
-            ],
+            args = args.ToArray(),
             env = objEnv,
             outputs = objOutputs,
             inputs = new()
