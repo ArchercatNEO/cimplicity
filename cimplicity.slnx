@@ -3,4 +3,7 @@
   <Folder Name="/src/cimplicity_internal/">
     <Project Path="src/cimplicity_internal/src/CimplicityInternal.csproj" />
   </Folder>
+  <Folder Name="/src/cold_storage/">
+    <Project Path="src/cold_storage/src/ColdStorage.csproj" />
+  </Folder>
 </Solution>

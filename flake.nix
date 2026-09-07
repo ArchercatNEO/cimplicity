@@ -57,6 +57,7 @@
         dotnet
         pkgs.nuget-to-json
         pkgs.nixVersions.latest
+        pkgs.sqlite
       ];
 
       env = {
