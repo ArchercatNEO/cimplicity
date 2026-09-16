@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,7 +10,6 @@ public class Database : IDisposable
 
     public Database(string databasePath)
     {
-        Console.WriteLine(databasePath);
         connection = new SqliteConnection($"Filename={databasePath}");
         connection.Open();
     }
@@ -25,6 +25,7 @@ public class Database : IDisposable
         connection.Dispose();
     }
 
+    // TODO: base64 hashes need to be JSON-friendly
     public string DumpPackages()
     {
         using SqliteCommand selectPackages = connection.CreateCommand();
@@ -84,7 +85,7 @@ public class Database : IDisposable
         using SqliteCommand createAuthors = connection.CreateCommand();
         createAuthors.CommandText = """
             CREATE TABLE Authors (
-                UserID int PRIMARY KEY,
+                UserID integer PRIMARY KEY,
                 Username varchar(64),
                 PasswordHash char(44),
                 PasswordSalt char(44)
@@ -96,7 +97,7 @@ public class Database : IDisposable
         using SqliteCommand createPackages = connection.CreateCommand();
         createPackages.CommandText = """
             CREATE TABLE Packages (
-                PackageID int PRIMARY KEY,
+                PackageID integer PRIMARY KEY,
                 UserID int,
                 PackageName varchar(64),
                 PackageDescription text,
@@ -109,7 +110,7 @@ public class Database : IDisposable
         using SqliteCommand createPackagesVersions = connection.CreateCommand();
         createPackagesVersions.CommandText = """
             CREATE TABLE PackageVersions (
-                PackageVersionID int PRIMARY KEY,
+                PackageVersionID integer PRIMARY KEY,
                 PackageID int,
                 Version varchar(32),
                 Hash char(44)
@@ -119,10 +120,10 @@ public class Database : IDisposable
         createPackagesVersions.ExecuteNonQuery();
     }
 
-    void AddAuthor(string username, string password)
+    public void AddAuthor(string username, string password)
     {
-        // TODO: autoincrement
-        int userId = 0;
+        Debug.Assert(username != null);
+        Debug.Assert(password != null);
 
         // TODO: should salt generation be any better?
         byte[] passwordSalt = new byte[32];
@@ -136,10 +137,9 @@ public class Database : IDisposable
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO Authors
-            VALUES($userId, $username, $passwordHash, $passwordSalt);
+            VALUES(NULL, $username, $passwordHash, $passwordSalt);
         """;
 
-        command.Parameters.AddWithValue("userId", userId);
         command.Parameters.AddWithValue("username", username);
         command.Parameters.AddWithValue("passwordHash", hashString);
         command.Parameters.AddWithValue("passwordSalt", saltString);
@@ -147,22 +147,18 @@ public class Database : IDisposable
         command.ExecuteNonQuery();
     }
 
-    void AddPackage(string username, string packageName, string description, string url)
+    public void AddPackage(string username, string packageName, string description, string url)
     {
         // TODO: find from database (or anywhere)
         int userId = 0;
 
-        // TODO: autoincrement
-        int packageId = 0;
-
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO Packages
-            VALUES($userId, $packageId, $packageName, $packageDescription, $url);
+            VALUES(NULL, $userId, $packageName, $packageDescription, $url);
         """;
 
         command.Parameters.AddWithValue("userId", userId);
-        command.Parameters.AddWithValue("packageId", packageId);
         command.Parameters.AddWithValue("packageName", packageName);
         command.Parameters.AddWithValue("packageDescription", description);
         command.Parameters.AddWithValue("url", url);
@@ -172,9 +168,6 @@ public class Database : IDisposable
 
     void AddPackageVersion(string packageName, string packageVersion)
     {
-        // TODO: autoincrement
-        int packageVersionId = 0;
-
         // TODO: obtain from somewhere
         int packageId = 0;
 
@@ -186,10 +179,9 @@ public class Database : IDisposable
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO PackageVersions
-            VALUES($packageVersionId, $packageId, $packageVersion, $hash);
+            VALUES(NULL, $packageId, $packageVersion, $hash);
         """;
 
-        command.Parameters.AddWithValue("packageVersionId", packageVersionId);
         command.Parameters.AddWithValue("packageId", packageId);
         command.Parameters.AddWithValue("packageVersion", packageVersion);
         command.Parameters.AddWithValue("hash", hashString);
