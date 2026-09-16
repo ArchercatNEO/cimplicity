@@ -3,3 +3,4 @@
 
 artifacts
 result
+tests/server/packages.db
