@@ -58,6 +58,7 @@
         pkgs.nuget-to-json
         pkgs.nixVersions.latest
         pkgs.sqlite
+        pkgs.sqlitebrowser
       ];
 
       env = {
