@@ -19,31 +19,61 @@
     ];
 
     lib = {
-      mkDerivation = pkgs.callPackage "${self}/src/cimplicity_api/make_derivation.nix" ({
+      findDependencyWith = import "${self}/src/nix/findDependencyWith.nix";
+
+      findDependency = self.lib.findDependencyWith {
+        nixpkgs = pkgs;
+        crates = {}; # TODO: import from database
+      };
+
+      importPackage = import "${self}/src/nix/importPackage.nix" {
         inherit self;
-      } // packages);
+        inherit (self.lib) findDependencyWith mkDerivation;
+        inherit (pkgs) fetchFromGitHub;
+      };
+
+      importProjectsWith = import "${self}/src/nix/importProjectsWith.nix" {
+        inherit self;
+        inherit (self.lib) mkConfiguration;
+      };
+
+      importProjects = self.lib.importProjectsWith self.lib.findDependency;
+
+      mkAttrs = import "${self}/src/nix/mkAttrs.nix" {
+        inherit (pkgs.writers) writeJSON;
+      };
+
+      mkConfiguration = import "${self}/src/nix/mkConfiguration.nix" {
+        inherit self;
+        inherit (self.packages) cimplicity;
+        inherit (pkgs) gcc nixVersions;
+      };
+
+      mkDerivation = import "${self}/src/nix/mkDerivation.nix" {
+        inherit self;
+        inherit (self.packages) cimplicity;
+        inherit (pkgs) gcc nixVersions;
+      };
+
+      # TODO: implement
+      mkPackages = configurations: {
+
+      };
     };
 
-    ffmpreg = lib.mkDerivation pkgs "${self}/tests/ffmpreg";
+    configurations = lib.importProjects [
+      "${self}/tests/ffmpreg"
+    ];
 
-    packages = {
+    structuredAttrs = lib.mkAttrs {
+      root = self;
+      inherit configurations;
+    };
+
+    packages = (lib.mkPackages configurations) // {
       cimplicity = pkgs.callPackage "${self}/src/cimplicity_internal/package.nix" {
         inherit self;
       };
-
-      ffmpreg = builtins.outputOf (builtins.unsafeDiscardOutputDependency ffmpreg) "out";
-    };
-
-    structuredAttrs = builtins.toJSON {
-      inherit system;
-      
-      outputs = {
-        out = "./artifacts";
-        obj = "./artifacts/obj/ffmpreg";
-        bin = "./artifacts/bin/ffmpreg";
-      };
-
-      configuration = ffmpreg.configuration;
     };
   in {
     inherit lib;
@@ -62,10 +92,7 @@
       ];
 
       env = {
-        NIX_ATTRS_LOCAL_JSON_FILE = (pkgs.writeTextFile {
-          name = "structuredAttrs.json";
-          text = structuredAttrs;
-        }).outPath;
+        NIX_ATTRS_LOCAL_JSON_FILE = structuredAttrs;
 
         DOTNET_ROOT = (dotnet.outPath + "/share/dotnet");
       };
