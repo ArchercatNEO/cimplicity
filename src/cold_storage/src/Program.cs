@@ -1,5 +1,8 @@
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+
+using ColdStorage;
 
 string? databasePath = null;
 bool rebuild = false;
@@ -25,8 +28,14 @@ if (rebuild)
     File.Delete(databasePath);
 }
 
+JsonSerializerOptions serializeOptions = new()
+{
+    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    WriteIndented = true,
+};
+
 // TODO: find reliable way to regenerate database
-Database database = new Database(databasePath);
+Database database = new Database(databasePath, serializeOptions);
 if (rebuild)
 {
     database.WriteDatabase();
@@ -36,11 +45,10 @@ var builder = WebApplication.CreateBuilder();
 builder.Services.AddSingleton<Database>(database);
 
 var app = builder.Build();
-app.Urls.Add("http://localhost:8080");
 
-app.MapGet("/packages", (Database db) =>
+app.MapGet("/packages/c", (Database db) =>
 {
-    string response = db.DumpPackages();
+    string response = db.QueryPackages();
     return response;
 });
 
@@ -60,24 +68,74 @@ app.MapPost("/auth", (HttpContext context, Database db) =>
         return;
     }
 
-    db.AddAuthor(username!, password!);
+    db.AuthorInsert(username!, password!);
 });
 
-app.MapPost("/publish", async (HttpContext context, Database db) =>
+app.MapPost("/publish/package", async (HttpContext context, Database db) =>
 {
+    if (context.Request.ContentLength is null)
+    {
+        // Length Required
+        return Results.StatusCode(411);
+    }
+
     long size = context.Request.ContentLength.Value;
     byte[] buffer = new byte[size];
     await context.Request.Body.ReadExactlyAsync(buffer);
     string body = Encoding.ASCII.GetString(buffer);
 
-    Dictionary<string, Dictionary<string, string>> packages = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(body);
-    foreach (var (packageName, versions) in packages)
+    PackagePublish? package = JsonSerializer.Deserialize<PackagePublish>(body);
+    if (package is null)
     {
-        db.AddPackage("archercatneo", packageName, "awesome package", "http://your.house.com");
+        // Bad Request
+        return Results.StatusCode(400);
     }
+
+    // TODO: find from session token
+    string author = "archercatneo";
+    bool result = db.PackageInsert(author, package);
+    if (!result)
+    {
+        // Not Found
+        return Results.StatusCode(404);
+    }
+
+    // Ok
+    return Results.StatusCode(200);
 });
 
-app.Run();
+app.MapPost("/publish/version", async (HttpContext context, Database db) =>
+{
+    if (context.Request.ContentLength is null)
+    {
+        // Length Required
+        return Results.StatusCode(411);
+    }
+
+    long size = context.Request.ContentLength.Value;
+    byte[] buffer = new byte[size];
+    await context.Request.Body.ReadExactlyAsync(buffer);
+    string body = Encoding.ASCII.GetString(buffer);
+
+    PackageVersionPublish? package = JsonSerializer.Deserialize<PackageVersionPublish>(body);
+    if (package is null)
+    {
+        // Bad Request
+        return Results.StatusCode(400);
+    }
+
+    // TODO: validate session token
+    bool result = db.PackageVersionInsert(package);
+    if (!result)
+    {
+        // Not Found
+        return Results.StatusCode(404);
+    }
+
+    return Results.StatusCode(200);
+});
+
+app.Run("http://localhost:8080");
 
 database.Dispose();
 
