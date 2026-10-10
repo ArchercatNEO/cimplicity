@@ -31,6 +31,27 @@ public class Database : IDisposable
         connection.Dispose();
     }
 
+    public void BeginTransaction()
+    {
+        transaction = connection.BeginTransaction();
+    }
+
+    public void RollbackTransaction()
+    {
+        Debug.Assert(transaction != null);
+        transaction.Rollback();
+        transaction.Dispose();
+        transaction = null;
+    }
+
+    public void CommitTransaction()
+    {
+        Debug.Assert(transaction != null);
+        transaction.Commit();
+        transaction.Dispose();
+        transaction = null;
+    }
+
     void CreateDatabaseV1()
     {
         using SqliteCommand createAuthors = connection.CreateCommand();
@@ -293,8 +314,6 @@ public class Database : IDisposable
 
     public void WriteDatabase()
     {
-        transaction = connection.BeginTransaction();
-
         CreateDatabaseV1();
 
         // Testing does not require a strong password.
@@ -357,9 +376,6 @@ public class Database : IDisposable
             Console.Error.WriteLine(e.Message);
             Console.Error.WriteLine(e.StackTrace);
         }
-
-        transaction.Commit();
-        transaction.Dispose();
     }
 
     public bool AuthorLogin(string username, string password)
@@ -420,7 +436,7 @@ public class Database : IDisposable
         command.ExecuteNonQuery();
     }
 
-    public bool PackageInsert(string username, PackagePublish package)
+    public Error PackageInsert(string username, PackagePublish package)
     {
         // TODO: can this be combined into a single query?
         using SqliteCommand useridQuery = connection.CreateCommand();
@@ -435,8 +451,8 @@ public class Database : IDisposable
         SqliteDataReader reader = useridQuery.ExecuteReader();
         if (!reader.Read())
         {
-            Console.WriteLine("ERROR: no such author.");
-            return false;
+            Console.Error.WriteLine("ERROR: no such author.");
+            return Error.NoSuchUser;
         }
 
         int userId = reader.GetInt32(0);
@@ -454,11 +470,11 @@ public class Database : IDisposable
 
         insertQuery.ExecuteNonQuery();
 
-        bool result = PackageVersionInsert(package);
+        Error result = PackageVersionInsert(package);
         return result;
     }
 
-    public bool PackageVersionInsert(PackageVersionPublish package)
+    public Error PackageVersionInsert(PackageVersionPublish package)
     {
         // TODO: can this be combined into a single query?
         using SqliteCommand packageidQuery = connection.CreateCommand();
@@ -473,8 +489,8 @@ public class Database : IDisposable
         SqliteDataReader reader = packageidQuery.ExecuteReader();
         if (!reader.Read())
         {
-            Console.WriteLine("ERROR: no such package.");
-            return false;
+            Console.Error.WriteLine("ERROR: no such package.");
+            return Error.NoSuchPackage;
         }
 
         int packageId = reader.GetInt32(0);
@@ -505,19 +521,23 @@ public class Database : IDisposable
         SqliteDataReader packageVersionReader = packageVersionIdQuery.ExecuteReader();
         if (!packageVersionReader.Read())
         {
-            Console.WriteLine("ERROR: no such package.");
-            return false;
+            Console.Error.WriteLine("ERROR: no such package.");
+            return Error.NoSuchPackageVersion;
         }
 
         int packageVersionId = packageVersionReader.GetInt32(0);
 
-        PackageFeaturesInsert(packageVersionId, package.Features);
-        PackageDependenciesInsert(packageVersionId, package.Dependencies);
+        Error result = PackageFeaturesInsert(packageVersionId, package.Features);
+        if (result != Error.Ok)
+        {
+            return result;
+        }
 
-        return true;
+        result = PackageDependenciesInsert(packageVersionId, package.Dependencies);
+        return result;
     }
 
-    private bool PackageFeaturesInsert(int packageId, List<string> features)
+    private Error PackageFeaturesInsert(int packageId, List<string> features)
     {
         SqliteCommand insertFeature = connection.CreateCommand();
         insertFeature.CommandText = """
@@ -537,10 +557,10 @@ public class Database : IDisposable
             insertFeature.ExecuteNonQuery();
         }
 
-        return true;
+        return Error.Ok;
     }
 
-    private bool PackageDependenciesInsert(int packageId, List<Dependency> dependencies)
+    private Error PackageDependenciesInsert(int packageId, List<Dependency> dependencies)
     {
         SqliteCommand insertPackageDependencies = connection.CreateCommand();
         insertPackageDependencies.CommandText = """
@@ -569,7 +589,11 @@ public class Database : IDisposable
             selectPackageId.Parameters.AddWithValue("packageVersion", dependency.Version);
 
             SqliteDataReader packageIdReader = selectPackageId.ExecuteReader();
-            packageIdReader.Read();
+            if (!packageIdReader.Read())
+            {
+                Console.Error.WriteLine("ERROR: Failed to get dependency.");
+                return Error.NoSuchDependency;
+            }
 
             int dependencyId = packageIdReader.GetInt32(0);
             dependencyIdParamater.Value = dependencyId;
@@ -587,7 +611,12 @@ public class Database : IDisposable
             selectPairId.Parameters.AddWithValue("dependencyId", dependencyId);
 
             SqliteDataReader pairIdReader = selectPairId.ExecuteReader();
-            pairIdReader.Read();
+            if (!pairIdReader.Read())
+            {
+                Console.Error.WriteLine("ERROR: Package does not have such dependency.");
+                return Error.MissingDependency;
+            }
+            
             int pairId = packageIdReader.GetInt32(0);
 
             foreach (string feature in dependency.Optionals)
@@ -604,7 +633,12 @@ public class Database : IDisposable
                 selectFeatureId.Parameters.AddWithValue("featureName", feature);
 
                 SqliteDataReader featureIdReader = selectFeatureId.ExecuteReader();
-                featureIdReader.Read();
+                if (!featureIdReader.Read())
+                {
+                    Console.Error.WriteLine("ERROR: No such feature");
+                    return Error.NoSuchFeature;
+                }
+
                 int featureId = featureIdReader.GetInt32(0);
 
                 SqliteCommand insertPackageOptionals = connection.CreateCommand();
@@ -633,7 +667,12 @@ public class Database : IDisposable
                 selectDependencyFeatureId.Parameters.AddWithValue("featureName", optionalFeature);
 
                 SqliteDataReader dependencyFeatureIdReader = selectDependencyFeatureId.ExecuteReader();
-                dependencyFeatureIdReader.Read();
+                if (!dependencyFeatureIdReader.Read())
+                {
+                    Console.Error.WriteLine("ERROR: No such feature");
+                    return Error.NoSuchFeature;
+                }
+
                 int dependencyFeatureId = dependencyFeatureIdReader.GetInt32(0);
 
                 if (enablingFeatures.Count == 0)
@@ -666,7 +705,12 @@ public class Database : IDisposable
                         selectPackageFeatureId.Parameters.AddWithValue("featureName", enablingFeature);
 
                         SqliteDataReader packageFeatureIdReader = selectPackageFeatureId.ExecuteReader();
-                        packageFeatureIdReader.Read();
+                        if (!packageFeatureIdReader.Read())
+                        {
+                            Console.Error.WriteLine("ERROR: No such feature");
+                            return Error.NoSuchFeature;
+                        }
+
                         int packageFeatureId = packageFeatureIdReader.GetInt32(0);
 
                         SqliteCommand insertDependencyFeatureOptional = connection.CreateCommand();
@@ -685,6 +729,6 @@ public class Database : IDisposable
             }
         }
 
-        return true;
+        return Error.Ok;
     }
 }

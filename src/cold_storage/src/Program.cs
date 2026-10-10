@@ -40,7 +40,9 @@ JsonSerializerOptions serializeOptions = new()
 Database database = new Database(databasePath, serializeOptions);
 if (rebuild)
 {
+    database.BeginTransaction();
     database.WriteDatabase();
+    database.CommitTransaction();
 }
 
 var builder = WebApplication.CreateBuilder();
@@ -51,7 +53,7 @@ var app = builder.Build();
 app.MapGet("/packages/c", (Database db) =>
 {
     string response = db.QueryPackages();
-    return response;
+    return Results.Content(response, "application/json", Encoding.UTF8, 200);
 });
 
 // TODO: this feels insecure... (are URLs encypted?)
@@ -60,17 +62,19 @@ app.MapPost("/auth", (HttpContext context, Database db) =>
     var args = context.Request.Query;
     if (!args.TryGetValue("username", out var username))
     {
-        Console.WriteLine("ERROR: missing username");
-        return;
+        Console.Error.WriteLine("ERROR: missing username");
+        return Results.StatusCode(400);
     }
 
     if (!args.TryGetValue("password", out var password))
     {
-        Console.WriteLine("ERROR: missing password");
-        return;
+        Console.Error.WriteLine("ERROR: missing password");
+        return Results.StatusCode(400);
     }
 
     db.AuthorInsert(username!, password!);
+
+    return Results.StatusCode(200);
 });
 
 app.MapPost("/publish/package", async (HttpContext context, Database db) =>
@@ -95,14 +99,17 @@ app.MapPost("/publish/package", async (HttpContext context, Database db) =>
 
     // TODO: find from session token
     string author = "archercatneo";
-    bool result = db.PackageInsert(author, package);
-    if (!result)
+    db.BeginTransaction();
+    Error result = db.PackageInsert(author, package);
+    if (result != Error.Ok)
     {
         // Not Found
+        db.RollbackTransaction();
         return Results.StatusCode(404);
     }
 
     // Ok
+    db.CommitTransaction();
     return Results.StatusCode(200);
 });
 
@@ -127,13 +134,16 @@ app.MapPost("/publish/version", async (HttpContext context, Database db) =>
     }
 
     // TODO: validate session token
-    bool result = db.PackageVersionInsert(package);
-    if (!result)
+    db.BeginTransaction();
+    Error result = db.PackageVersionInsert(package);
+    if (result != Error.Ok)
     {
         // Not Found
+        db.RollbackTransaction();
         return Results.StatusCode(404);
     }
 
+    db.CommitTransaction();
     return Results.StatusCode(200);
 });
 
