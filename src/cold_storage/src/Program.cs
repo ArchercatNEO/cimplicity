@@ -31,6 +31,8 @@ if (rebuild)
 JsonSerializerOptions serializeOptions = new()
 {
     Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    IncludeFields = true,
     WriteIndented = true,
 };
 
