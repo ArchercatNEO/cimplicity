@@ -72,7 +72,7 @@ app.MapPost("/auth", (HttpContext context, Database db) =>
         return Results.StatusCode(400);
     }
 
-    db.AuthorInsert(username!, password!);
+    Error err = db.Authors.Insert(username!, password!);
 
     return Results.StatusCode(200);
 });

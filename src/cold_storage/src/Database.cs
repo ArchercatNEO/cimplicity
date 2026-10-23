@@ -10,12 +10,15 @@ public class Database : IDisposable
 {
     SqliteConnection connection;
     SqliteTransaction? transaction;
+    public AuthorCommands Authors { get; set; }
     JsonSerializerOptions serializeOptions;
 
     public Database(string databasePath, JsonSerializerOptions serializeOptions)
     {
         connection = new SqliteConnection($"Filename={databasePath}");
         connection.Open();
+
+        Authors = new AuthorCommands(connection);
 
         this.serializeOptions = serializeOptions;
     }
@@ -317,8 +320,8 @@ public class Database : IDisposable
         CreateDatabaseV1();
 
         // Testing does not require a strong password.
-        AuthorInsert("ArchercatNEO", "Password1234");
-        AuthorInsert("OENtacrehcrA", "4321drowssaP");
+        Authors.Insert("ArchercatNEO", "Password1234");
+        Authors.Insert("OENtacrehcrA", "4321drowssaP");
 
         string[] packages = ["dav1d", "svt-av1", "libx264", "libx265"];
         foreach (string package in packages)
@@ -376,64 +379,6 @@ public class Database : IDisposable
             Console.Error.WriteLine(e.Message);
             Console.Error.WriteLine(e.StackTrace);
         }
-    }
-
-    public bool AuthorLogin(string username, string password)
-    {
-        Debug.Assert(username != null);
-        Debug.Assert(password != null);
-
-        using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT PasswordHash, PasswordSalt
-            FROM Authors
-            WHERE Username = $username
-        """;
-
-        command.Parameters.AddWithValue("username", username);
-
-        SqliteDataReader reader = command.ExecuteReader();
-        if (!reader.Read())
-        {
-            Console.WriteLine("ERROR: no such author.");
-            return false;
-        }
-
-        string passwordSalt = reader.GetString(0);
-        string expectedHash = reader.GetString(1);
-
-        byte[] passwordBytes = Encoding.ASCII.GetBytes(password + passwordSalt);
-        byte[] hashBytes = SHA256.HashData(passwordBytes);
-        string hashString = Convert.ToBase64String(hashBytes);
-
-        return expectedHash == hashString;
-    }
-
-    public void AuthorInsert(string username, string password)
-    {
-        Debug.Assert(username != null);
-        Debug.Assert(password != null);
-
-        // TODO: should salt generation be any better?
-        byte[] passwordSalt = new byte[32];
-        Random.Shared.NextBytes(passwordSalt);
-        string saltString = Convert.ToBase64String(passwordSalt);
-
-        byte[] passwordBytes = Encoding.ASCII.GetBytes(password + saltString);
-        byte[] hashBytes = SHA256.HashData(passwordBytes);
-        string hashString = Convert.ToBase64String(hashBytes);
-
-        using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO Authors
-            VALUES(NULL, $username, $passwordHash, $passwordSalt);
-        """;
-
-        command.Parameters.AddWithValue("username", username);
-        command.Parameters.AddWithValue("passwordHash", hashString);
-        command.Parameters.AddWithValue("passwordSalt", saltString);
-
-        command.ExecuteNonQuery();
     }
 
     public Error PackageInsert(string username, PackagePublish package)
