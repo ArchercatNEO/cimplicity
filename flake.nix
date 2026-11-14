@@ -13,9 +13,16 @@
     };
 
     dotnet = pkgs.dotnetCorePackages.combinePackages [
-      pkgs.dotnetCorePackages.dotnet_10.sdk
+      pkgs.dotnetCorePackages.dotnet_10_0_4xx.sdk
       pkgs.dotnetCorePackages.dotnet_9.sdk
       pkgs.dotnetCorePackages.dotnet_8.sdk
+    ];
+
+    nativeDeps = [
+      pkgs.fontconfig
+      pkgs.icu
+      pkgs.libxkbcommon
+      pkgs.wayland
     ];
 
     lib = {
@@ -95,6 +102,7 @@
         NIX_ATTRS_LOCAL_JSON_FILE = structuredAttrs;
 
         DOTNET_ROOT = (dotnet.outPath + "/share/dotnet");
+        LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath nativeDeps;
       };
     };
   };
