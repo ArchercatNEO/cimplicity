@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/src/" />
+  <Folder Name="/src/browser/">
+    <Project Path="src/browser/src/Browser.csproj" />
+  </Folder>
   <Folder Name="/src/cimplicity_internal/">
     <Project Path="src/cimplicity_internal/src/CimplicityInternal.csproj" />
   </Folder>

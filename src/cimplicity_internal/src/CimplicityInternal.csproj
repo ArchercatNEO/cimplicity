@@ -1,5 +1,4 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-
   <PropertyGroup>
     <AssemblyName>cimplicity</AssemblyName>
     <OutputType>Exe</OutputType>
@@ -8,5 +7,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Cimplicity.Build</RootNamespace>
   </PropertyGroup>
-
+  <ItemGroup>
+    <ProjectReference Include="../../types/src/Cimplicity.Types.csproj" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

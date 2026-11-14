@@ -2,6 +2,7 @@
 
 using Cimplicity;
 using Cimplicity.Build;
+using Cimplicity.Types;
 
 // Stage 1: read env vars.
 // TODO: add exception handling
