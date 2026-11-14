@@ -9,9 +9,13 @@
 
 int main(int argc, char **argv) {
     printf("Wasting your GPU with busywork\n");
-    
+
     encode_av1();
+#ifdef FEATURE_DAV1D
     decode_av1();
+#else
+    printf("You loser can't even download an AV1 decoder.\n");
+#endif
     
     encode_h264();
     decode_h264();

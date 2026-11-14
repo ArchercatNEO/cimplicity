@@ -1,11 +1,12 @@
 ﻿using System.Text.Json;
 
 using Cimplicity;
+using Cimplicity.Build;
 
 // Stage 1: read env vars.
 // TODO: add exception handling
 
-JsonSerializerOptions desererialiseOptions = new()
+JsonSerializerOptions deserializeOptions = new()
 {
     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     IncludeFields = true
@@ -33,7 +34,7 @@ if (structredAttrsPath == null)
 }
 
 FileStream structuredAttrsFile = File.Open(structredAttrsPath, FileMode.Open, FileAccess.Read);
-StructuredAttrs? structuredAttrs = JsonSerializer.Deserialize<StructuredAttrs>(structuredAttrsFile, desererialiseOptions);
+StructuredAttrs? structuredAttrs = JsonSerializer.Deserialize<StructuredAttrs>(structuredAttrsFile, deserializeOptions);
 if (structuredAttrs == null)
 {
     Console.Error.WriteLine("ERROR: NIX_ATTRS_JSON_FILE contains invalid json.");
@@ -41,26 +42,40 @@ if (structuredAttrs == null)
 }
 
 // Read parameters which may override previous configuration
-if (args.Length == 0)
+string? target = null;
+for (int i = 0; i < args.Length; i++)
 {
-    Console.Error.WriteLine("ERROR: Missing path argument.");
+    if (args[i] == "--package")
+    {
+        i += 1;
+        target = args[i];
+        continue;
+    }
+}
+
+if (target == null)
+{
+    Console.Error.WriteLine("ERROR: Several possible build targets.");
     return -1;
 }
 
-string srcPrefix = args[0];
-
 // Create either a local builder or a sandboxed builder.
-DerivationBuilder builder;
+string srcPrefix;
+IDerivationBuilder builder;
 if (localBuild)
 {
     // We are performing a build outside the nix sandbox.
-    string projectRoot = Directory.GetCurrentDirectory();
-    builder = new DerivationBuilderLocal(projectRoot, srcPrefix, structuredAttrs.Outputs.Obj!, structuredAttrs.Outputs.Bin!, structuredAttrs.Configuration);
+    Configuration configuration = structuredAttrs.Packages[target];
+    string relativeSrc = Path.GetRelativePath(structuredAttrs.Root, configuration.Src);
+    srcPrefix = Path.GetFullPath(relativeSrc);
+    builder = new DerivationBuilderLocal(structuredAttrs, target);
 }
 else
 {
     // We are performing a build inside the nix sandbox.
-    builder = new DerivationBuilderNix(structuredAttrs.Configuration, structuredAttrs.Outputs.Out, serialiseOptions);
+    Configuration configuration = structuredAttrs.Packages[target];
+    srcPrefix = configuration.Src;
+    builder = new DerivationBuilderNix(structuredAttrs, target, serialiseOptions);
 }
 
 List<string> directoryStack = [srcPrefix];

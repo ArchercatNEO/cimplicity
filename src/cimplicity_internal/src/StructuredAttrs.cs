@@ -1,10 +1,11 @@
-namespace Cimplicity;
+namespace Cimplicity.Build;
 
 public class StructuredAttrs
 {
+    public string Root { get; set; }
     public required string System { get; set; }
     public required StructuredOutputs Outputs { get; set; }
-    public required Configuration Configuration { get; set; }
+    public required Dictionary<string, Configuration> Packages { get; set; }
 }
 
 public class StructuredOutputs
@@ -17,41 +18,59 @@ public class StructuredOutputs
 public class Configuration
 {
     const string NIX_STORE = "/nix/store/";
+    const int HASH_LENGTH = 27;
 
-    public required string name;
-    public required string src;
+    public required string Name { get; set; }
+    public required string Src { get; set; }
+    public required List<string> Features { get; set; }
+    public required Dependencies Dependencies { get; set; }
 
-    public required string nix;
-    public required Dictionary<string, string> gcc;
-    public required Dictionary<string, Dependency> Dependencies { get; set; }
-
-    public string SrcPath()
+    public string? DependencyHash(string dependency)
     {
-        return src;
-    }
+        if (dependency == "src")
+        {
+            return Src.Substring(NIX_STORE.Length, HASH_LENGTH);
+        }
 
-    public string SrcHash()
-    {
-        // TODO: not magic number
-        return src.Substring(NIX_STORE.Length, 27);
-    }
+        foreach (var (name, library) in Dependencies.Libraries)
+        {
+            if (name == dependency)
+            {
+                return library.DrvPath.Substring(NIX_STORE.Length, HASH_LENGTH);
+            }
+        }
 
-    public string GccPath()
-    {
-        string gccRoot = gcc["out"];
-        return gccRoot + "/bin/gcc";
-    }
+        foreach (var (name, executable) in Dependencies.Executables)
+        {
+            if (name == dependency)
+            {
+                return executable.DrvPath.Substring(NIX_STORE.Length, HASH_LENGTH);
+            }
+        }
 
-    public string GccDrv()
-    {
-        string gccDrv = gcc["drv"];
-        return gccDrv.Substring(NIX_STORE.Length);
+        return null;
     }
+}
+
+public class Dependencies
+{
+    public required Dictionary<string, ExecutableDependency> Executables { get; set; }
+    public required Dictionary<string, LibraryDependency> Libraries { get; set; }
 }
 
 public class Dependency
 {
     public required string DrvPath { get; set; }
+    public required string Type { get; set; }
+}
+
+public class LibraryDependency : Dependency
+{
     public required string LibPath { get; set; }
     public required string IncludePath { get; set; }
+}
+
+public class ExecutableDependency : Dependency
+{
+    public required string BinPath { get; set; }
 }
