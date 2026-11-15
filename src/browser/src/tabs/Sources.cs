@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Dialogs.Internal;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -15,9 +16,10 @@ public class SourcesTab
     private List<KeyValuePair<string, Package>> _sortedPackages;
     private string? _selected;
 
+    private Rectangle _nullPackage;
     private StackPanel _sources;
     private Border _package;
-    private StackPanel _view;
+    private DockPanel _view;
 
     public SourcesTab()
     {
@@ -56,31 +58,51 @@ public class SourcesTab
         };
         
         _sources.Children.Add(sources);
+
+        _nullPackage = new Rectangle()
+        {
+            Fill = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+
+        _package = new Border()
+        {
+            BorderThickness = new Thickness(5),
+            Child = _nullPackage,
+        };
         
         foreach (var (name, package) in _sortedPackages)
         {
+            var packageView = MakeDetailed(name, package);
             var entry = MakeEntry(name, package, (_, _) =>
             {
-                // TODO: update other stuff
-                _selected = name;
-                _package.Child = MakeDetailed(name, package);
+                if (_selected == name)
+                {
+                    _selected = null;
+                    _package.Child = _nullPackage;
+                }
+                else
+                {
+                    _selected = name;
+                    _package.Child = packageView;
+                }
             });
             _sources.Children.Add(entry);
         }
 
-        _package = new Border()
+        _view = new DockPanel()
         {
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Red,
-            BorderThickness = new Thickness(2)
+            LastChildFill = true,
         };
-        
-        _view = new StackPanel()
+
+        var sourcesWrapper = new Border()
         {
-            Orientation = Orientation.Horizontal
+            Child = _sources,
+            BorderThickness = new Thickness(5),
         };
-        
-        _view.Children.Add(_sources);
+
+        _view.Children.Add(sourcesWrapper);
         _view.Children.Add(_package);
     }
 
@@ -138,11 +160,18 @@ public class SourcesTab
 
     private Control MakeEntry(string name, Package package, EventHandler<RoutedEventArgs> callback)
     {
+        TextBlock label = new()
+        {
+            Text = name,
+            HorizontalAlignment = HorizontalAlignment.Center    
+        };
+
         Button button = new()
         {
-            Content = name,
-            Background = Brushes.Gray,
-            BorderBrush = Brushes.Aqua
+            Content = label,
+            Background = Brushes.DarkGray,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
         };
 
         button.Click += callback;
@@ -151,14 +180,19 @@ public class SourcesTab
 
     private Control MakeDetailed(string name, Package package)
     {
-        var stack = new StackPanel();
-
-        var nameLabel = new TextBlock()
+        var title = new TextBlock()
         {
-            Text = name
+            Text = name,
+            FontSize = 30
+        };
+
+        var stack = new StackPanel()
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
         };
         
-        stack.Children.Add(nameLabel);
+        stack.Children.Add(title);
 
         foreach (var version in package.Versions)
         {

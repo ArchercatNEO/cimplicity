@@ -1,6 +1,9 @@
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Cimplicity.Types;
 
@@ -8,11 +11,63 @@ namespace Cimplicity.Browser;
 
 public class ProjectsTab
 {
-    private TextBlock _name;
-    private StackPanel _dependencies;
-    private StackPanel _view;
-    
+    private string? _expanded;
+    private Rectangle _nullPackage;
+    private StackPanel _projects;
+    private Border _packageBorder;
+    private DockPanel _view;
+
     public ProjectsTab()
+    {
+        _expanded = null;
+        
+        _nullPackage = new Rectangle()
+        {
+            Fill = Brushes.Transparent
+        };
+
+        var reload = new Button()
+        {
+            Content = "Reload Projects",
+        };
+
+        reload.Click += (_, _) =>
+        {
+            ReloadAttrs();  
+        };
+        
+        _projects = new StackPanel()
+        {
+            Spacing = 1.0
+        };
+        
+        var projectReload = new StackPanel();
+        projectReload.Children.Add(reload);
+        projectReload.Children.Add(_projects);
+
+        var projecrReloadPanel = new Border()
+        {
+            BorderThickness = new Thickness(5),
+            Child = projectReload,
+        };
+
+        _packageBorder = new Border()
+        {
+            BorderThickness = new Thickness(5),
+            Child = _nullPackage
+        };
+
+        _view = new DockPanel();
+        _view.Children.Add(projecrReloadPanel);
+        _view.Children.Add(_packageBorder);
+    }
+
+    public Control View()
+    {
+        return _view;
+    }
+
+    private void ReloadAttrs()
     {
         string? projectPath = Environment.GetEnvironmentVariable("NIX_ATTRS_LOCAL_JSON_FILE");
         if (projectPath == null)
@@ -35,38 +90,94 @@ public class ProjectsTab
             return;
         }
 
-        _view = new StackPanel();
-        foreach (var (name, configuration) in attrs.Packages)
+        _expanded = null;
+        _packageBorder.Child = _nullPackage;
+        _projects.Children.Clear();
+        foreach (var (name, package) in attrs.Packages)
         {
-            var things = new StackPanel();
-            
-            _name = new TextBlock()
+            var view = MakeExpandedView(name, package);
+            var sidebar = MakeExpandButton(name, package, (sender, args) =>
             {
-                Text = name,
-                FontSize = 30,
-            };
-
-            _dependencies = new StackPanel();
-            foreach (var (depName, dep) in configuration.Dependencies.Libraries)
-            {
-                string content = $"{depName} = {dep.DrvPath}";
-                var textBlock = new TextBlock()
+                if (_expanded == name)
                 {
-                    Text = content,
-                    FontSize = 20
-                };
-                
-                _dependencies.Children.Add(textBlock);
-            }
+                    _expanded = null;
+                    _packageBorder.Child = _nullPackage;
+                }
+                else
+                {
+                    _expanded = name;
+                    _packageBorder.Child = view;
+                }
+            });
 
-            things.Children.Add(_name);
-            things.Children.Add(_dependencies);
-            _view.Children.Add(things);
+            _projects.Children.Add(sidebar);
         }
     }
 
-    public Control View()
+    private static Control MakeExpandButton(string name, Configuration package, EventHandler<RoutedEventArgs> callback)
     {
-        return _view;
+        string id = $"{name} ({package.Version})";
+        var button = new Button()
+        {
+            Content = id,
+        };
+
+        button.Click += callback;
+
+        return button;
+    }
+
+    private static Control MakeExpandedView(string name, Configuration package)
+    {
+        var content = new StackPanel();
+
+        var header = new TextBlock()
+        {
+            Text = name,
+            FontSize = 30
+        };
+
+        var featureHeader = new TextBlock()
+        {
+            Text = "Features",
+            FontSize = 20,
+        };
+
+        var features = new StackPanel();
+        foreach (string feature in package.Features)
+        {
+            var featureBlock = new TextBlock()
+            {
+                Text = feature
+            };
+
+            features.Children.Add(featureBlock);
+        }
+
+        var depedencyHeader = new TextBlock()
+        {
+            Text = "Dependencies",
+            FontSize = 20,    
+        };
+
+        var dependencies = new StackPanel();
+        foreach (var (depName, dep) in package.Dependencies.Libraries)
+        {
+            var id = $"{depName} = {dep.DrvPath}";
+            var depBlock = new TextBlock()
+            {
+                Text = id
+            };
+
+            dependencies.Children.Add(depBlock);
+        }
+
+        content.Children.Add(header);
+        content.Children.Add(featureHeader);
+        content.Children.Add(features);
+        content.Children.Add(depedencyHeader);
+        content.Children.Add(dependencies);
+
+        return content;
     }
 }

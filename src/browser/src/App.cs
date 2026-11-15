@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.Templates;
@@ -19,6 +20,8 @@ public class App : Window
     private Expanded _expanded;
 
     private DockPanel _dock;
+    private Border _contentView;
+    private Rectangle _nullState;
     private ProjectsTab _projects;
     private SourcesTab _sources;
     
@@ -33,9 +36,11 @@ public class App : Window
             LastChildFill = true
         };
 
-        var sidebar = new StackPanel()
+        var sidebar = new StackPanel();
+        var sidebarPanel = new Border()
         {
-
+            BorderThickness = new Thickness(5),
+            Child = sidebar  
         };
         
         _expanded = Expanded.None;
@@ -47,16 +52,22 @@ public class App : Window
         _sources = new SourcesTab();
         var sourcesButton = MakeTab("Sources", (_, _) => ExpandTab(Expanded.Sources));
         sidebar.Children.Add(sourcesButton);
-        
-        var border = new Border()
+
+        _nullState = new Rectangle()
         {
-            Background = Brushes.Red,
-            Width = 720,
-            Height = 666,
+            Fill = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
         };
         
-        _dock.Children.Add(sidebar);
-        _dock.Children.Add(border);
+        _contentView = new Border()
+        {
+            BorderThickness = new Thickness(5),
+            Child = _nullState
+        };
+      
+        _dock.Children.Add(sidebarPanel);
+        _dock.Children.Add(_contentView);
 
         Content = _dock;
     }
@@ -68,39 +79,18 @@ public class App : Window
             Content = label,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
-            Background = Brushes.Transparent
         };
 
         button.Click += callback;
 
-        var white = new Color(255, 0, 0, 0);
-        var grey = new Color(255, 200, 200, 200);
-        
-        var border = new Border()
-        {
-            Child = button,
-            Background = new SolidColorBrush(grey),
-            BorderBrush = new SolidColorBrush(white),
-            BorderThickness = new Thickness(1),
-        };
-
-        return border;
+        return button;
     }
 
     private void ExpandTab(Expanded tab)
     {
         if (tab == _expanded)
         {
-            var border = new Border()
-            {
-                Background = Brushes.Red,
-                Width = 720,
-                Height = 666,
-            };
-
-            int len = _dock.Children.Count - 1;
-            _dock.Children[len] = border;
-            
+            _contentView.Child = _nullState;
             _expanded = Expanded.None;
             return;
         }
@@ -111,27 +101,17 @@ public class App : Window
         {
             case Expanded.None:
             {
-                var border = new Border()
-                {
-                    Background = Brushes.Red,
-                    Width = 720,
-                    Height = 666,
-                };
-
-                int len = _dock.Children.Count - 1;
-                _dock.Children[len] = border;
+                _contentView.Child = _nullState;
                 break;
             }
             case Expanded.Projects:
             {
-                int len = _dock.Children.Count - 1;
-                _dock.Children[len] = _projects.View();
+                _contentView.Child = _projects.View();
                 break;
             }
             case Expanded.Sources:
             {
-                int len = _dock.Children.Count - 1;
-                _dock.Children[len] = _sources.View();
+                _contentView.Child = _sources.View();
                 break;
             }
             default:
