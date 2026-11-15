@@ -5,6 +5,7 @@ using Avalonia.Dialogs.Internal;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Cimplicity.Types;
 
 namespace Cimplicity.Browser;
 
