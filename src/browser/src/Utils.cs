@@ -28,7 +28,7 @@ public class Sorter
         if (array.Length == 1)
         {
             // A list of size 1 is guaranteed to be sorted.
-            List<T> unit = [..array];
+            List<T> unit = [.. array];
             return unit;
         }
 

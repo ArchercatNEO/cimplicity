@@ -560,7 +560,7 @@ public class Database : IDisposable
                 Console.Error.WriteLine("ERROR: Package does not have such dependency.");
                 return Error.MissingDependency;
             }
-            
+
             int pairId = packageIdReader.GetInt32(0);
 
             foreach (string feature in dependency.Optionals)

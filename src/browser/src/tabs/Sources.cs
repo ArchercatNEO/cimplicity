@@ -8,7 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Cimplicity.Types;
 
-namespace Cimplicity.Browser;
+namespace Cimplicity.Browser.Tabs;
 
 public class SourcesTab
 {
@@ -29,7 +29,7 @@ public class SourcesTab
         _packages = new();
         _sortedPackages = new();
         _selected = null;
-        
+
         _sources = new StackPanel();
 
         _reload = new Button()
@@ -38,7 +38,7 @@ public class SourcesTab
         };
 
         _reload.Click += (_, _) => Reload();
-        
+
         _sources.Children.Add(_reload);
 
         _nullPackage = new Rectangle()
@@ -83,7 +83,7 @@ public class SourcesTab
             RequestUri = new Uri("http://localhost:8080/packages/c"),
             Method = HttpMethod.Get
         };
-        
+
         HttpResponseMessage response;
         try
         {
@@ -94,12 +94,12 @@ public class SourcesTab
             Console.Error.WriteLine($"ERROR: {e.Message}");
             return;
         }
-         
+
         var stream = response.Content.ReadAsStream();
-        
+
         JsonSerializerOptions deserializeOptions = new()
         {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase    
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
         };
 
         var maybePackages = JsonSerializer.Deserialize<Dictionary<string, Package>>(stream, deserializeOptions);
@@ -108,7 +108,7 @@ public class SourcesTab
             Console.Error.WriteLine("ERROR: Bad JSON.");
             return;
         }
-        
+
         _packages = maybePackages;
 
         var ephemeralSpan = CollectionsMarshal.AsSpan(_packages.ToList());
@@ -135,7 +135,7 @@ public class SourcesTab
                     _package.Child = packageView;
                 }
             });
-            
+
             _sources.Children.Add(entry);
         }
     }
@@ -145,7 +145,7 @@ public class SourcesTab
         TextBlock label = new()
         {
             Text = name,
-            HorizontalAlignment = HorizontalAlignment.Center    
+            HorizontalAlignment = HorizontalAlignment.Center
         };
 
         Button button = new()
@@ -173,7 +173,7 @@ public class SourcesTab
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };
-        
+
         stack.Children.Add(title);
 
         foreach (var version in package.Versions)
@@ -182,7 +182,7 @@ public class SourcesTab
             {
                 Text = version.Key
             };
-            
+
             stack.Children.Add(versionLabel);
         }
 

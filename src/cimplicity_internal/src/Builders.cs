@@ -32,11 +32,11 @@ public class DerivationBuilderLocal : IDerivationBuilder
     {
         Debug.Assert(attrs.Outputs.Obj != null);
         Debug.Assert(attrs.Outputs.Bin != null);
-        
+
         Configuration configuration = attrs.Packages[target];
         string relativePath = Path.GetRelativePath(attrs.Root, configuration.Src);
         string absolutePath = Path.GetFullPath(relativePath);
-        
+
         this._projectRoot = Directory.GetCurrentDirectory();
         this._srcPrefix = absolutePath;
         this._outPrefix = Path.GetFullPath(attrs.Outputs.Out);
@@ -71,7 +71,7 @@ public class DerivationBuilderLocal : IDerivationBuilder
                 _compilerPath = executable.BinPath + "/" + name;
             }
         }
-        
+
         Debug.Assert(_compiler != null);
         Debug.Assert(_compilerPath != null);
     }
@@ -128,7 +128,7 @@ public class DerivationBuilderLocal : IDerivationBuilder
         compile.StartInfo.Arguments = $"-o {executablePath} {args} {objects}";
         compile.Start();
         compile.WaitForExit();
-        
+
         Console.WriteLine($"{_compiler} {args} {objects}");
 
         JsonSerializerOptions options = new()

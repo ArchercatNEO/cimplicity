@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.Templates;
 using Avalonia.Media;
+using Cimplicity.Browser.Tabs;
 
 namespace Cimplicity.Browser;
 
@@ -13,6 +14,7 @@ internal enum Expanded
     None,
     Projects,
     Sources,
+    Repository,
 }
 
 public class App : Window
@@ -24,7 +26,8 @@ public class App : Window
     private Rectangle _nullState;
     private ProjectsTab _projects;
     private SourcesTab _sources;
-    
+    private RepositoryTab _repository;
+
     public App()
     {
         Title = "Cimplicity";
@@ -40,18 +43,22 @@ public class App : Window
         var sidebarPanel = new Border()
         {
             BorderThickness = new Thickness(5),
-            Child = sidebar  
+            Child = sidebar
         };
-        
+
         _expanded = Expanded.None;
-        
+
         _projects = new ProjectsTab();
         var projectsButton = MakeTab("Projects", (_, _) => ExpandTab(Expanded.Projects));
         sidebar.Children.Add(projectsButton);
-        
+
         _sources = new SourcesTab();
         var sourcesButton = MakeTab("Sources", (_, _) => ExpandTab(Expanded.Sources));
         sidebar.Children.Add(sourcesButton);
+
+        _repository = new RepositoryTab();
+        var repositoryButton = MakeTab("Repository", (_, _) => ExpandTab(Expanded.Repository));
+        sidebar.Children.Add(repositoryButton);
 
         _nullState = new Rectangle()
         {
@@ -59,13 +66,13 @@ public class App : Window
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };
-        
+
         _contentView = new Border()
         {
             BorderThickness = new Thickness(5),
             Child = _nullState
         };
-      
+
         _dock.Children.Add(sidebarPanel);
         _dock.Children.Add(_contentView);
 
@@ -96,29 +103,34 @@ public class App : Window
         }
 
         _expanded = tab;
-        
+
         switch (tab)
         {
             case Expanded.None:
-            {
-                _contentView.Child = _nullState;
-                break;
-            }
+                {
+                    _contentView.Child = _nullState;
+                    break;
+                }
             case Expanded.Projects:
-            {
-                _contentView.Child = _projects.View();
-                break;
-            }
+                {
+                    _contentView.Child = _projects.View();
+                    break;
+                }
             case Expanded.Sources:
-            {
-                _contentView.Child = _sources.View();
-                break;
-            }
+                {
+                    _contentView.Child = _sources.View();
+                    break;
+                }
+            case Expanded.Repository:
+                {
+                    _contentView.Child = _repository.View();
+                    break;
+                }
             default:
-            {
-                Console.Error.WriteLine("ERROR: Invalid expanded value");
-                break;
-            }
+                {
+                    Console.Error.WriteLine("ERROR: Invalid expanded value");
+                    break;
+                }
         }
     }
 }

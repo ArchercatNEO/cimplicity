@@ -7,7 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Cimplicity.Types;
 
-namespace Cimplicity.Browser;
+namespace Cimplicity.Browser.Tabs;
 
 public class ProjectsTab
 {
@@ -20,7 +20,7 @@ public class ProjectsTab
     public ProjectsTab()
     {
         _expanded = null;
-        
+
         _nullPackage = new Rectangle()
         {
             Fill = Brushes.Transparent
@@ -33,14 +33,14 @@ public class ProjectsTab
 
         reload.Click += (_, _) =>
         {
-            ReloadAttrs();  
+            ReloadAttrs();
         };
-        
+
         _projects = new StackPanel()
         {
             Spacing = 1.0
         };
-        
+
         var projectReload = new StackPanel();
         projectReload.Children.Add(reload);
         projectReload.Children.Add(_projects);
@@ -82,7 +82,7 @@ public class ProjectsTab
             IncludeFields = true,
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
         };
-        
+
         StructuredAttrs? attrs = JsonSerializer.Deserialize<StructuredAttrs>(projectJson, deserializeOptions);
         if (attrs == null)
         {
@@ -157,7 +157,7 @@ public class ProjectsTab
         var depedencyHeader = new TextBlock()
         {
             Text = "Dependencies",
-            FontSize = 20,    
+            FontSize = 20,
         };
 
         var dependencies = new StackPanel();
