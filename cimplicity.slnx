@@ -6,4 +6,7 @@
   <Folder Name="/src/cold_storage/">
     <Project Path="src/cold_storage/src/ColdStorage.csproj" />
   </Folder>
+  <Folder Name="/src/types/">
+    <Project Path="src/types/src/Cimplicity.Types.csproj" />
+  </Folder>
 </Solution>
