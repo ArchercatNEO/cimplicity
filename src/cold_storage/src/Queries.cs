@@ -119,6 +119,7 @@ public class PackageCommands
     private SqliteParameter packageName;
     private SqliteParameter packageDescription;
     private SqliteParameter url;
+    private SqliteCommand selectCommand;
 
     public PackageCommands(SqliteConnection connection)
     {
@@ -143,6 +144,12 @@ public class PackageCommands
         url = command.CreateParameter();
         url.ParameterName = "url";
         command.Parameters.Add(url);
+
+        selectCommand = connection.CreateCommand();
+        selectCommand.CommandText = """
+            SELECT PackageID, UserID, PackageName, PackageDescription, Url
+            FROM Packages
+        """;
     }
 
     public Error Insert(int userId, PackagePublish package)
@@ -164,5 +171,101 @@ public class PackageCommands
         }
 
         return Error.Ok;
+    }
+
+    public struct Package
+    {
+        public int id;
+        public int userId;
+        public string name;
+        public string description;
+        public string url;
+    }
+
+    public List<Package>? GetPackages()
+    {
+        SqliteDataReader reader;
+        try
+        {
+            reader = selectCommand.ExecuteReader();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"ERROR: {e.Message}");
+            return null;
+        }
+
+        List<Package> packages = new();
+        while (reader.Read())
+        {
+            Package package = new();
+            package.id = reader.GetInt32(0);
+            package.userId = reader.GetInt32(1);
+            package.name = reader.GetString(2);
+            package.description = reader.GetString(3);
+            package.url = reader.GetString(4);
+            packages.Add(package);
+        }
+
+        reader.Close();
+
+        return packages;
+    }
+}
+
+public class PackageVersionCommands
+{
+    private SqliteCommand _selectCommand;
+    private SqliteParameter _selectPackageId;
+
+    public PackageVersionCommands(SqliteConnection connection)
+    {
+        _selectCommand = connection.CreateCommand();
+        _selectCommand.CommandText = """
+            SELECT PackageVersionID, Version, Hash
+            FROM PackageVersions
+            WHERE PackageVersions.PackageID = $packageId
+        """;
+
+        _selectPackageId = _selectCommand.CreateParameter();
+        _selectPackageId.ParameterName = "packageId";
+        _selectCommand.Parameters.Add(_selectPackageId);
+    }
+
+    public struct PackageVersion
+    {
+        public int id;
+        public string version;
+        public string hash;
+    }
+
+    public List<PackageVersion>? GetVersions(int packageId)
+    {
+        _selectPackageId.Value = packageId;
+
+        SqliteDataReader reader;
+        try
+        {
+            reader = _selectCommand.ExecuteReader();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"ERROR: PackageVersionCommands::GetVersions: {e.Message}");
+            return null;
+        }
+
+        List<PackageVersion> versions = new();
+        while (reader.Read())
+        {
+            PackageVersion version = new();
+            version.id = reader.GetInt32(0);
+            version.version = reader.GetString(1);
+            version.hash = reader.GetString(2);
+            versions.Add(version);
+        }
+
+        reader.Close();
+
+        return versions;
     }
 }

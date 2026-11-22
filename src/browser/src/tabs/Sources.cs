@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
@@ -12,7 +11,7 @@ namespace Cimplicity.Browser.Tabs;
 
 public class SourcesTab
 {
-    private HttpClient _client;
+    private Repository _repository;
     private Dictionary<string, Package> _packages;
     private List<KeyValuePair<string, Package>> _sortedPackages;
     private string? _selected;
@@ -23,9 +22,9 @@ public class SourcesTab
     private Border _package;
     private DockPanel _view;
 
-    public SourcesTab()
+    public SourcesTab(Repository repository)
     {
-        _client = new();
+        _repository = repository;
         _packages = new();
         _sortedPackages = new();
         _selected = null;
@@ -78,34 +77,9 @@ public class SourcesTab
 
     private void Reload()
     {
-        HttpRequestMessage request = new()
-        {
-            RequestUri = new Uri("http://localhost:8080/packages/c"),
-            Method = HttpMethod.Get
-        };
-
-        HttpResponseMessage response;
-        try
-        {
-            response = _client.Send(request);
-        }
-        catch (Exception e)
-        {
-            Console.Error.WriteLine($"ERROR: {e.Message}");
-            return;
-        }
-
-        var stream = response.Content.ReadAsStream();
-
-        JsonSerializerOptions deserializeOptions = new()
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        };
-
-        var maybePackages = JsonSerializer.Deserialize<Dictionary<string, Package>>(stream, deserializeOptions);
+        var maybePackages = _repository.GetPackages();
         if (maybePackages == null)
         {
-            Console.Error.WriteLine("ERROR: Bad JSON.");
             return;
         }
 

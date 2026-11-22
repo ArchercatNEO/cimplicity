@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
-using Avalonia.Markup.Xaml.Templates;
 using Avalonia.Media;
 using Cimplicity.Browser.Tabs;
 
@@ -19,6 +18,7 @@ internal enum Expanded
 
 public class App : Window
 {
+    private Repository _repository;
     private Expanded _expanded;
 
     private DockPanel _dock;
@@ -26,7 +26,7 @@ public class App : Window
     private Rectangle _nullState;
     private ProjectsTab _projects;
     private SourcesTab _sources;
-    private RepositoryTab _repository;
+    private RepositoryTab _repositoryTab;
 
     public App()
     {
@@ -46,17 +46,19 @@ public class App : Window
             Child = sidebar
         };
 
+        _repository = new Repository();
+
         _expanded = Expanded.None;
 
         _projects = new ProjectsTab();
         var projectsButton = MakeTab("Projects", (_, _) => ExpandTab(Expanded.Projects));
         sidebar.Children.Add(projectsButton);
 
-        _sources = new SourcesTab();
+        _sources = new SourcesTab(_repository);
         var sourcesButton = MakeTab("Sources", (_, _) => ExpandTab(Expanded.Sources));
         sidebar.Children.Add(sourcesButton);
 
-        _repository = new RepositoryTab();
+        _repositoryTab = new RepositoryTab(_repository);
         var repositoryButton = MakeTab("Repository", (_, _) => ExpandTab(Expanded.Repository));
         sidebar.Children.Add(repositoryButton);
 
@@ -123,7 +125,7 @@ public class App : Window
                 }
             case Expanded.Repository:
                 {
-                    _contentView.Child = _repository.View();
+                    _contentView.Child = _repositoryTab.View();
                     break;
                 }
             default:
