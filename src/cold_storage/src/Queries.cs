@@ -385,3 +385,57 @@ public class PackageDepedencyCommands
         return dependencies;
     }
 }
+
+public class PackageOptionalsCommands
+{
+    private SqliteCommand _selectCommand;
+    private SqliteParameter _selectPackagePair;
+
+    public PackageOptionalsCommands(SqliteConnection connection)
+    {
+        _selectCommand = connection.CreateCommand();
+        _selectCommand.CommandText = """
+            SELECT PackageFeatures.FeatureName
+            FROM PackageDependencyOptionals, PackageFeatures
+            WHERE PackageFeatures.PackageFeatureID = PackageDependencyOptionals.FeatureID
+            AND PackageDependencyOptionals.PackagePairId = $packagePair
+        """;
+
+        _selectPackagePair = _selectCommand.CreateParameter();
+        _selectPackagePair.ParameterName = "packagePair";
+        _selectCommand.Parameters.Add(_selectPackagePair);
+    }
+
+    public struct Optional
+    {
+        public string feature;
+    }
+
+    public List<Optional>? GetOptionals(int packagePair)
+    {
+        _selectPackagePair.Value = packagePair;
+
+        SqliteDataReader reader;
+        try
+        {
+            reader = _selectCommand.ExecuteReader();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"ERROR: PackageOptionalsCommands::GetOptionals: {e.Message}");
+            return null;
+        }
+
+        List<Optional> optionals = new();
+        while (reader.Read())
+        {
+            Optional optional = new();
+            optional.feature = reader.GetString(0);
+            optionals.Add(optional);
+        }
+
+        reader.Close();
+
+        return optionals;
+    }
+}

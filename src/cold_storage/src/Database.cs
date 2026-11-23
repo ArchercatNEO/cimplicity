@@ -22,6 +22,7 @@ public class Database : IDisposable, IRepository
     private PackageVersionCommands _packageVersions;
     private PackageFeatureCommands _packageFeatures;
     private PackageDepedencyCommands _packageDependencies;
+    private PackageOptionalsCommands _packageOptionals;
     private JsonSerializerOptions _serializeOptions;
 
     public Database(string databasePath, JsonSerializerOptions serializeOptions)
@@ -38,6 +39,7 @@ public class Database : IDisposable, IRepository
         _packageVersions = new PackageVersionCommands(_connection);
         _packageFeatures = new PackageFeatureCommands(_connection);
         _packageDependencies = new PackageDepedencyCommands(_connection);
+        _packageOptionals = new PackageOptionalsCommands(_connection);
 
         _serializeOptions = serializeOptions;
     }
@@ -138,11 +140,13 @@ public class Database : IDisposable, IRepository
 
                 var dependencies = internalDependenices.Select(dependency =>
                 {
+                    var internalOptionals = _packageOptionals.GetOptionals(dependency.pairId) ?? new();
+                    var optionals = internalOptionals.Select(optional => optional.feature).ToList();
                     return new Dependency()
                     {
                         Name = dependency.name,
                         Version = dependency.version,
-                        Optionals = new(),
+                        Optionals = optionals,
                         Features = new(),
                     };
                 }).ToList();
