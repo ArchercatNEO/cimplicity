@@ -269,3 +269,58 @@ public class PackageVersionCommands
         return versions;
     }
 }
+
+public class PackageFeatureCommands
+{
+    private SqliteCommand _selectCommand;
+    private SqliteParameter _selectPackageId;
+
+    public PackageFeatureCommands(SqliteConnection connection)
+    {
+        _selectCommand = connection.CreateCommand();
+        _selectCommand.CommandText = """
+            SELECT PackageFeatureID, FeatureName
+            FROM PackageFeatures
+            WHERE PackageFeatures.PackageVersionID = $packageId
+        """;
+
+        _selectPackageId = _selectCommand.CreateParameter();
+        _selectPackageId.ParameterName = "packageId";
+        _selectCommand.Parameters.Add(_selectPackageId);
+    }
+
+    public struct Feature
+    {
+        public int id;
+        public string name;
+    }
+
+    public List<Feature>? GetFeatures(int packageVersionId)
+    {
+        _selectPackageId.Value = packageVersionId;
+
+        SqliteDataReader reader;
+        try
+        {
+            reader = _selectCommand.ExecuteReader();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"ERROR: PackageFeatureCommands::GetFeatures: {e.Message}");
+            return null;
+        }
+
+        List<Feature> features = new();
+        while (reader.Read())
+        {
+            Feature feature = new();
+            feature.id = reader.GetInt32(0);
+            feature.name = reader.GetString(1);
+            features.Add(feature);
+        }
+
+        reader.Close();
+
+        return features;
+    }
+}

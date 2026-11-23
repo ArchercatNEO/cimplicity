@@ -20,6 +20,7 @@ public class Database : IDisposable, IRepository
     private AuthorCommands _authors;
     private PackageCommands _packages;
     private PackageVersionCommands _packageVersions;
+    private PackageFeatureCommands _packageFeatures;
     private JsonSerializerOptions _serializeOptions;
 
     public Database(string databasePath, JsonSerializerOptions serializeOptions)
@@ -34,6 +35,7 @@ public class Database : IDisposable, IRepository
         _authors = new AuthorCommands(_connection);
         _packages = new PackageCommands(_connection);
         _packageVersions = new PackageVersionCommands(_connection);
+        _packageFeatures = new PackageFeatureCommands(_connection);
 
         _serializeOptions = serializeOptions;
     }
@@ -118,10 +120,17 @@ public class Database : IDisposable, IRepository
             Dictionary<string, PackageVersion> versions = new();
             foreach (var internalVersion in internalVersions)
             {
+                var internalFeatures = _packageFeatures.GetFeatures(internalVersion.id);
+                if (internalFeatures == null)
+                {
+                    continue;
+                }
+
+                var features = internalFeatures.Select(feature => feature.name).ToList();
                 PackageVersion version = new()
                 {
                     Hash = internalVersion.hash,
-                    Features = new(),
+                    Features = features,
                     Dependencies = new()
                 };
 
