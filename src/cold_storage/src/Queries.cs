@@ -324,3 +324,64 @@ public class PackageFeatureCommands
         return features;
     }
 }
+
+public class PackageDepedencyCommands
+{
+    private SqliteCommand _selectCommand;
+    private SqliteParameter _selectPackageId;
+
+    public PackageDepedencyCommands(SqliteConnection connection)
+    {
+        _selectCommand = connection.CreateCommand();
+        _selectCommand.CommandText = """
+            SELECT PackagePairID, DependencyVersionID, Packages.PackageName, PackageVersions.Version
+            FROM PackageDependencies, PackageVersions, Packages
+            WHERE Packages.PackageID = PackageVersions.PackageID
+            AND PackageVersions.PackageVersionID = PackageDependencies.DependencyVersionID
+            AND PackageDependencies.PackageVersionID = $packageId
+        """;
+
+        _selectPackageId = _selectCommand.CreateParameter();
+        _selectPackageId.ParameterName = "packageId";
+        _selectCommand.Parameters.Add(_selectPackageId);
+    }
+
+    public struct Dependency
+    {
+        public int id;
+        public int pairId;
+        public string name;
+        public string version;
+    }
+
+    public List<Dependency>? GetDependencies(int packageId)
+    {
+        _selectPackageId.Value = packageId;
+
+        SqliteDataReader reader;
+        try
+        {
+            reader = _selectCommand.ExecuteReader();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"ERROR: PackageDepedencyCommands::GetDependencies: {e.Message}");
+            return null;
+        }
+
+        List<Dependency> dependencies = new();
+        while (reader.Read())
+        {
+            Dependency dependency = new();
+            dependency.pairId = reader.GetInt32(0); // The PairId is the primary key.
+            dependency.id = reader.GetInt32(1);
+            dependency.name = reader.GetString(2);
+            dependency.version = reader.GetString(3);
+            dependencies.Add(dependency);
+        }
+
+        reader.Close();
+
+        return dependencies;
+    }
+}
