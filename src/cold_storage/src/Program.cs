@@ -118,38 +118,38 @@ app.MapPost("/auth", (HttpContext context, Database db) =>
 
 app.MapPost("/publish/package", async (HttpContext context, Database db) =>
 {
-    if (context.Request.ContentLength is null)
+    bool loggedIn = context.Request.Cookies.TryGetValue("SessionToken", out string? token);
+    if (token == null)
     {
-        // Length Required
-        return Results.StatusCode(411);
+        context.Response.StatusCode = 400;
+        return;
     }
 
-    long size = context.Request.ContentLength.Value;
-    byte[] buffer = new byte[size];
-    await context.Request.Body.ReadExactlyAsync(buffer);
-    string body = Encoding.ASCII.GetString(buffer);
-
-    PackagePublish? package = JsonSerializer.Deserialize<PackagePublish>(body);
+    PackagePublish? package = await JsonSerializer.DeserializeAsync<PackagePublish>(context.Request.Body);
     if (package is null)
     {
         // Bad Request
-        return Results.StatusCode(400);
+        context.Response.StatusCode = 400;
+        return;
     }
 
-    // TODO: find from session token
-    string author = "archercatneo";
     db.BeginTransaction();
-    Error result = db.PackageInsert(author, package);
-    if (result != Error.Ok)
+
+    try
     {
-        // Not Found
+        db.PublishPackage(token, package);
+    }
+    catch
+    {
         db.RollbackTransaction();
-        return Results.StatusCode(404);
+        context.Response.StatusCode = 400;
+        return;
     }
 
     // Ok
     db.CommitTransaction();
-    return Results.StatusCode(200);
+    context.Response.StatusCode = 200;
+    return;
 });
 
 app.MapPost("/publish/version", async (HttpContext context, Database db) =>

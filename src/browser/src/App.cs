@@ -50,7 +50,7 @@ public class App : Window
 
         _expanded = Expanded.None;
 
-        _projects = new ProjectsTab();
+        _projects = new ProjectsTab(_repository);
         var projectsButton = MakeTab("Projects", (_, _) => ExpandTab(Expanded.Projects));
         sidebar.Children.Add(projectsButton);
 

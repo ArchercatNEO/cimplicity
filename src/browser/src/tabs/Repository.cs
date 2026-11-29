@@ -8,6 +8,7 @@ namespace Cimplicity.Browser.Tabs;
 public class RepositoryTab
 {
     private StackPanel _view;
+    private string? _sessionToken;
 
     public RepositoryTab(Repository repository)
     {
@@ -49,7 +50,18 @@ public class RepositoryTab
 
         submit.Click += (_, _) =>
         {
-            string? sessionToken = repository.Register(usernameInput.Text, passwordInput.Text);
+            // TODO: display a warning that these fields are required.
+            if (usernameInput.Text == null)
+            {
+                return;
+            }
+
+            if (passwordInput.Text == null)
+            {
+                return;
+            }
+
+            _sessionToken = repository.Register(usernameInput.Text, passwordInput.Text);
         };
 
         _view = new StackPanel();

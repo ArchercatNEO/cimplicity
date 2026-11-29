@@ -78,32 +78,6 @@ public class Database : IDisposable, IRepository
         _transaction = null;
     }
 
-    public string? Register(string username, string password)
-    {
-        _authors.Insert(username, password);
-
-        byte[] noise = new byte[16];
-        Random.Shared.NextBytes(noise);
-        byte[] hashedNoise = SHA256.HashData(noise);
-        string sessionToken = Convert.ToBase64String(hashedNoise);
-
-        Session newSession = new Session()
-        {
-            username = username,
-            lastAccess = DateTime.UtcNow
-        };
-
-        _activeSessions.Add(sessionToken, newSession);
-
-        return sessionToken;
-    }
-
-    public void Login(string username, string password)
-    {
-        bool success;
-        _authors.Login(username, password, out success);
-    }
-
     public Dictionary<string, Package>? GetPackages()
     {
         List<PackageCommands.Package>? internalPackages = _packages.GetPackages();
@@ -171,6 +145,37 @@ public class Database : IDisposable, IRepository
         }
 
         return packages;
+    }
+
+    public string? Register(string username, string password)
+    {
+        _authors.Insert(username, password);
+
+        byte[] noise = new byte[16];
+        Random.Shared.NextBytes(noise);
+        byte[] hashedNoise = SHA256.HashData(noise);
+        string sessionToken = Convert.ToBase64String(hashedNoise);
+
+        Session newSession = new Session()
+        {
+            username = username,
+            lastAccess = DateTime.UtcNow
+        };
+
+        _activeSessions.Add(sessionToken, newSession);
+
+        return sessionToken;
+    }
+
+    public void Login(string username, string password)
+    {
+        bool success;
+        _authors.Login(username, password, out success);
+    }
+
+    public void PublishPackage(string token, PackagePublish package)
+    {
+        Console.WriteLine("TODO: insert package into DB");
     }
 
     void CreateDatabaseV1()
@@ -446,7 +451,6 @@ public class Database : IDisposable, IRepository
         {
             PackagePublish publish = new()
             {
-                SessionToken = 67,
                 Url = $"https://archercatneo.com/{package}",
                 Description = "Your Mum",
                 Name = package,
@@ -478,7 +482,6 @@ public class Database : IDisposable, IRepository
 
         PackagePublish ffmpreg = new()
         {
-            SessionToken = 67,
             Url = $"https://archercatneo.com/ffmpreg",
             Description = "The best video encoder/decoder",
             Name = "ffmpreg",

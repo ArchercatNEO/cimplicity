@@ -105,4 +105,16 @@ public class Repository : IRepository
 
         return maybePackages;
     }
+
+    public void PublishPackage(string token, PackagePublish package)
+    {
+        string content = JsonSerializer.Serialize(package);
+
+        HttpRequestMessage request = new();
+        request.Method = HttpMethod.Post;
+        request.RequestUri = new Uri("publish/package", UriKind.Relative);
+        request.Content = new StringContent(content, Encoding.UTF8, "application/json");
+
+        _client.Send(request);
+    }
 }
