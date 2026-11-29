@@ -108,11 +108,33 @@ public class Repository : IRepository
 
     public void PublishPackage(string token, PackagePublish package)
     {
-        string content = JsonSerializer.Serialize(package);
+        JsonSerializerOptions serializeOptions = new()
+        {
+            IncludeFields = true
+        };
+
+        string content = JsonSerializer.Serialize(package, serializeOptions);
 
         HttpRequestMessage request = new();
         request.Method = HttpMethod.Post;
         request.RequestUri = new Uri("publish/package", UriKind.Relative);
+        request.Content = new StringContent(content, Encoding.UTF8, "application/json");
+
+        _client.Send(request);
+    }
+
+    public void PublishPackageVersion(string token, PackageVersionPublish package)
+    {
+        JsonSerializerOptions serializeOptions = new()
+        {
+            IncludeFields = true
+        };
+
+        string content = JsonSerializer.Serialize(package, serializeOptions);
+
+        HttpRequestMessage request = new();
+        request.Method = HttpMethod.Post;
+        request.RequestUri = new Uri("publish/version", UriKind.Relative);
         request.Content = new StringContent(content, Encoding.UTF8, "application/json");
 
         _client.Send(request);

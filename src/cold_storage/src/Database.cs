@@ -8,6 +8,7 @@ namespace ColdStorage;
 
 public struct Session
 {
+    public int userId;
     public string username;
     public DateTime lastAccess;
 }
@@ -60,11 +61,17 @@ public class Database : IDisposable, IRepository
     public void BeginTransaction()
     {
         _transaction = _connection.BeginTransaction();
+        _authors.BeginTransaction(_transaction);
+        _packages.BeginTransaction(_transaction);
+        _packageVersions.BeginTransaction(_transaction);
     }
 
     public void RollbackTransaction()
     {
         Debug.Assert(_transaction != null);
+        _authors.EndTransaction();
+        _packages.EndTransaction();
+        _packageVersions.EndTransaction();
         _transaction.Rollback();
         _transaction.Dispose();
         _transaction = null;
@@ -73,6 +80,9 @@ public class Database : IDisposable, IRepository
     public void CommitTransaction()
     {
         Debug.Assert(_transaction != null);
+        _authors.EndTransaction();
+        _packages.EndTransaction();
+        _packageVersions.EndTransaction();
         _transaction.Commit();
         _transaction.Dispose();
         _transaction = null;
@@ -149,7 +159,7 @@ public class Database : IDisposable, IRepository
 
     public string? Register(string username, string password)
     {
-        _authors.Insert(username, password);
+        int userId = _authors.Insert(username, password);
 
         byte[] noise = new byte[16];
         Random.Shared.NextBytes(noise);
@@ -158,6 +168,7 @@ public class Database : IDisposable, IRepository
 
         Session newSession = new Session()
         {
+            userId = userId,
             username = username,
             lastAccess = DateTime.UtcNow
         };
@@ -175,10 +186,70 @@ public class Database : IDisposable, IRepository
 
     public void PublishPackage(string token, PackagePublish package)
     {
-        Console.WriteLine("TODO: insert package into DB");
+        bool loggedIn = _activeSessions.TryGetValue(token, out Session session);
+        if (!loggedIn)
+        {
+            // TODO: fail
+            return;
+        }
+
+        DateTime timeout = session.lastAccess.AddMinutes(15);
+        if (session.lastAccess.CompareTo(timeout) >= 0)
+        {
+            // TODO: connection timed out.
+            return;
+        }
+
+        session.lastAccess = DateTime.UtcNow;
+        _activeSessions[token] = session;
+
+        bool exists = _packages.TryGetPackage(package.Name, out PackageCommands.Package dbPackage);
+        if (exists)
+        {
+            // TODO: already exists
+            return;
+        }
+
+        _packages.Insert(session.userId, package);
+        PublishPackageVersion(token, package);
     }
 
-    void CreateDatabaseV1()
+    public void PublishPackageVersion(string token, PackageVersionPublish package)
+    {
+        bool loggedIn = _activeSessions.TryGetValue(token, out Session session);
+        if (!loggedIn)
+        {
+            // TODO: fail
+            return;
+        }
+
+        DateTime timeout = session.lastAccess.AddMinutes(15);
+        if (session.lastAccess.CompareTo(timeout) >= 0)
+        {
+            // TODO: connection timed out.
+            return;
+        }
+
+        session.lastAccess = DateTime.UtcNow;
+        _activeSessions[token] = session;
+
+        bool exists = _packages.TryGetPackage(package.Name, out PackageCommands.Package dbPackage);
+        if (!exists)
+        {
+            // TODO: package doesn't exist
+            return;
+        }
+
+        if (session.userId != dbPackage.userId)
+        {
+            // TODO: user doesn't match
+            return;
+        }
+
+        _packageVersions.InsertPackage(dbPackage.id, package);
+    }
+
+    public void CreateDatabaseV1()
     {
         using SqliteCommand createAuthors = _connection.CreateCommand();
         createAuthors.CommandText = """

@@ -8,4 +8,5 @@ public interface IRepository
     void Login(string username, string password);
 
     void PublishPackage(string token, PackagePublish package);
+    void PublishPackageVersion(string token, PackageVersionPublish package);
 }

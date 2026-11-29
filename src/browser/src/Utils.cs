@@ -25,6 +25,11 @@ public class Sorter
     public static List<T> Sort<T>(Span<T> array, Func<T, T, int> comparer)
     {
         // Mergesort
+        if (array.Length == 0)
+        {
+            return new List<T>();
+        }
+
         if (array.Length == 1)
         {
             // A list of size 1 is guaranteed to be sorted.

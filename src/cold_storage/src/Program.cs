@@ -30,6 +30,11 @@ if (rebuild)
     File.Delete(databasePath);
 }
 
+JsonSerializerOptions deserializeOptions = new()
+{
+    IncludeFields = true,
+};
+
 JsonSerializerOptions serializeOptions = new()
 {
     Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -43,7 +48,7 @@ Database database = new Database(databasePath, serializeOptions);
 if (rebuild)
 {
     database.BeginTransaction();
-    database.WriteDatabase();
+    database.CreateDatabaseV1();
     database.CommitTransaction();
 }
 
@@ -125,7 +130,7 @@ app.MapPost("/publish/package", async (HttpContext context, Database db) =>
         return;
     }
 
-    PackagePublish? package = await JsonSerializer.DeserializeAsync<PackagePublish>(context.Request.Body);
+    PackagePublish? package = await JsonSerializer.DeserializeAsync<PackagePublish>(context.Request.Body, deserializeOptions);
     if (package is null)
     {
         // Bad Request

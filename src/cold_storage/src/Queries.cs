@@ -21,6 +21,10 @@ public class AuthorCommands
         insertCommand.CommandText = """
             INSERT INTO Authors
             VALUES(NULL, $username, $passwordHash, $passwordSalt);
+
+            SELECT UserID
+            FROM Authors
+            WHERE Authors.Username = $username;
         """;
 
         insertUsername = insertCommand.CreateParameter();
@@ -47,7 +51,19 @@ public class AuthorCommands
         selectCommand.Parameters.Add(selectUsername);
     }
 
-    public Error Insert(string username, string password)
+    public void BeginTransaction(SqliteTransaction transaction)
+    {
+        insertCommand.Transaction = transaction;
+        selectCommand.Transaction = transaction;
+    }
+
+    public void EndTransaction()
+    {
+        insertCommand.Transaction = null;
+        selectCommand.Transaction = null;
+    }
+
+    public int Insert(string username, string password)
     {
         Debug.Assert(username != null);
         Debug.Assert(password != null);
@@ -66,19 +82,24 @@ public class AuthorCommands
         insertPasswordHash.Value = hashString;
         insertPasswordSalt.Value = saltString;
 
+        SqliteDataReader reader;
         try
         {
-            insertCommand.ExecuteNonQuery();
+            reader = insertCommand.ExecuteReader();
         }
         catch (Exception e)
         {
             Console.Error.WriteLine(e.Message);
             Console.Error.WriteLine(e.StackTrace);
             // TODO: better error?
-            return Error.NoSuchUser;
+            return -1;
         }
 
-        return Error.Ok;
+        reader.Read();
+        int userId = reader.GetInt32(0);
+        reader.Close();
+
+        return userId;
     }
 
     public Error Login(string username, string password, out bool success)
@@ -120,6 +141,8 @@ public class PackageCommands
     private SqliteParameter packageDescription;
     private SqliteParameter url;
     private SqliteCommand selectCommand;
+    private SqliteCommand _queryCommand;
+    private SqliteParameter _queryPackageName;
 
     public PackageCommands(SqliteConnection connection)
     {
@@ -150,6 +173,31 @@ public class PackageCommands
             SELECT PackageID, UserID, PackageName, PackageDescription, Url
             FROM Packages
         """;
+
+        _queryCommand = connection.CreateCommand();
+        _queryCommand.CommandText = """
+            SELECT PackageID, UserID, PackageName, PackageDescription, Url
+            FROM Packages
+            WHERE PackageName = $packageName
+        """;
+
+        _queryPackageName = _queryCommand.CreateParameter();
+        _queryPackageName.ParameterName = "packageName";
+        _queryCommand.Parameters.Add(_queryPackageName);
+    }
+
+    public void BeginTransaction(SqliteTransaction transaction)
+    {
+        command.Transaction = transaction;
+        selectCommand.Transaction = transaction;
+        _queryCommand.Transaction = transaction;
+    }
+
+    public void EndTransaction()
+    {
+        command.Transaction = null;
+        selectCommand.Transaction = null;
+        _queryCommand.Transaction = null;
     }
 
     public Error Insert(int userId, PackagePublish package)
@@ -165,8 +213,7 @@ public class PackageCommands
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e.Message);
-            Console.Error.WriteLine(e.StackTrace);
+            Console.Error.WriteLine($"ERROR: PackageCommands::Insert: {e.Message}");
             return Error.NoSuchPackage;
         }
 
@@ -211,12 +258,51 @@ public class PackageCommands
 
         return packages;
     }
+
+    public bool TryGetPackage(string name, out Package package)
+    {
+        _queryPackageName.Value = name;
+
+        SqliteDataReader reader;
+        try
+        {
+            reader = _queryCommand.ExecuteReader();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"ERROR: PackageCommands::TryGetPackage: {e.Message}");
+            package = new();
+            return false;
+        }
+
+        if (!reader.Read())
+        {
+            reader.Close();
+            package = new();
+            return false;
+        }
+
+        package = new();
+        package.id = reader.GetInt32(0);
+        package.userId = reader.GetInt32(1);
+        package.name = reader.GetString(2);
+        package.description = reader.GetString(3);
+        package.url = reader.GetString(4);
+
+        reader.Close();
+
+        return true;
+    }
 }
 
 public class PackageVersionCommands
 {
     private SqliteCommand _selectCommand;
     private SqliteParameter _selectPackageId;
+    private SqliteCommand _insertCommand;
+    private SqliteParameter _insertPackageId;
+    private SqliteParameter _insertPackageVersion;
+    private SqliteParameter _insertPackageHash;
 
     public PackageVersionCommands(SqliteConnection connection)
     {
@@ -224,12 +310,46 @@ public class PackageVersionCommands
         _selectCommand.CommandText = """
             SELECT PackageVersionID, Version, Hash
             FROM PackageVersions
-            WHERE PackageVersions.PackageID = $packageId
+            WHERE PackageVersions.PackageID = $packageId;
         """;
 
         _selectPackageId = _selectCommand.CreateParameter();
         _selectPackageId.ParameterName = "packageId";
         _selectCommand.Parameters.Add(_selectPackageId);
+
+        _insertCommand = connection.CreateCommand();
+        _insertCommand.CommandText = """
+            INSERT INTO PackageVersions
+            VALUES (NULL, $packageId, $packageVersion, $packageHash);
+
+            SELECT PackageVersionID
+            FROM PackageVersions
+            WHERE Hash = $packageHash;
+        """;
+
+        _insertPackageId = _insertCommand.CreateParameter();
+        _insertPackageId.ParameterName = "packageId";
+        _insertCommand.Parameters.Add(_insertPackageId);
+
+        _insertPackageVersion = _insertCommand.CreateParameter();
+        _insertPackageVersion.ParameterName = "packageVersion";
+        _insertCommand.Parameters.Add(_insertPackageVersion);
+
+        _insertPackageHash = _insertCommand.CreateParameter();
+        _insertPackageHash.ParameterName = "packageHash";
+        _insertCommand.Parameters.Add(_insertPackageHash);
+    }
+
+    public void BeginTransaction(SqliteTransaction transaction)
+    {
+        _selectCommand.Transaction = transaction;
+        _insertCommand.Transaction = transaction;
+    }
+
+    public void EndTransaction()
+    {
+        _selectCommand.Transaction = null;
+        _insertCommand.Transaction = null;
     }
 
     public struct PackageVersion
@@ -267,6 +387,30 @@ public class PackageVersionCommands
         reader.Close();
 
         return versions;
+    }
+
+    public int InsertPackage(int packageId, PackageVersionPublish package)
+    {
+        _insertPackageId.Value = packageId;
+        _insertPackageVersion.Value = package.Version;
+        _insertPackageHash.Value = package.Hash;
+
+        SqliteDataReader reader;
+        try
+        {
+            reader = _insertCommand.ExecuteReader();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"ERROR: PackageVersionCommands::InsertPackage: {e.Message}");
+            return -1;
+        }
+
+        reader.Read();
+        int packageVersionId = reader.GetInt32(0);
+        reader.Close();
+
+        return packageVersionId;
     }
 }
 

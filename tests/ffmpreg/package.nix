@@ -1,7 +1,7 @@
 {
-  pname = "ffmpreg";
+  pname = "ffmgreg";
   description = "An audio/video antiplexer";
-  repository = "https://ArchercatNEO/ffmpreg";
+  repository = "https://ArchercatNEO/ffmgreg";
   version = "1.0.0";
 
   features = [
