@@ -35,13 +35,13 @@ CREATE TABLE PackageDependenciesV2 (
 
 CREATE TABLE PackageDependencyOptionalsV2 (
     DependencyOptionalID INTEGER PRIMARY KEY,
-    DependencyID INT,
+    DependencyPairID INT,
     PackageFeatureID INT,
 );
 
 CREATE TABLE PackageDependencyFeaturesV2 (
     DependencyFeatureID INTEGER PRIMARY KEY,
-    DependencyID INT,
+    DependencyPairID INT,
     DependencyFeatureName VARCHAR(32),
 );
 

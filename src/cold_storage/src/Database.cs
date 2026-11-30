@@ -64,7 +64,9 @@ public class Database : IDisposable, IRepository
         _authors.BeginTransaction(_transaction);
         _packages.BeginTransaction(_transaction);
         _packageVersions.BeginTransaction(_transaction);
+        _packageFeatures.BeginTransaction(_transaction);
         _packageDependencies.BeginTransaction(_transaction);
+        _packageOptionals.BeginTransaction(_transaction);
     }
 
     public void RollbackTransaction()
@@ -73,7 +75,9 @@ public class Database : IDisposable, IRepository
         _authors.EndTransaction();
         _packages.EndTransaction();
         _packageVersions.EndTransaction();
+        _packageFeatures.EndTransaction();
         _packageDependencies.EndTransaction();
+        _packageOptionals.EndTransaction();
         _transaction.Rollback();
         _transaction.Dispose();
         _transaction = null;
@@ -85,7 +89,9 @@ public class Database : IDisposable, IRepository
         _authors.EndTransaction();
         _packages.EndTransaction();
         _packageVersions.EndTransaction();
+        _packageFeatures.EndTransaction();
         _packageDependencies.EndTransaction();
+        _packageOptionals.EndTransaction();
         _transaction.Commit();
         _transaction.Dispose();
         _transaction = null;
@@ -250,7 +256,17 @@ public class Database : IDisposable, IRepository
         }
 
         _packageVersions.InsertPackage(dbPackage.id, package);
-        _packageDependencies.InsertDependencies(dbPackage.id, package);
+        _packageFeatures.InsertFeatures(dbPackage.id, package);
+
+        List<int> pairIds = _packageDependencies.InsertDependencies(dbPackage.id, package);
+        Debug.Assert(pairIds.Count == package.Dependencies.Count, "Dependency count doesn't match");
+        for (int i = 0; i < pairIds.Count; i++)
+        {
+            int pairId = pairIds[i];
+            Dependency dependency = package.Dependencies[i];
+
+            _packageOptionals.InsertOptionals(pairId, dependency);
+        }
     }
 
     public void CreateDatabaseV1()
@@ -294,13 +310,13 @@ public class Database : IDisposable, IRepository
 
             CREATE TABLE PackageDependencyOptionalsV2 (
                 DependencyOptionalID INTEGER PRIMARY KEY,
-                DependencyID INT,
+                DependencyPairID INT,
                 PackageFeatureID INT
             );
 
             CREATE TABLE PackageDependencyFeaturesV2 (
                 DependencyFeatureID INTEGER PRIMARY KEY,
-                DependencyID INT,
+                DependencyPairID INT,
                 DependencyFeatureName VARCHAR(32)
             );
 

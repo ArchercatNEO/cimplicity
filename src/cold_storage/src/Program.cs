@@ -89,7 +89,6 @@ app.MapPost("/auth", (HttpContext context, Database db) =>
     }
 
     string base64 = sections[1];
-    Console.WriteLine($"Decode {base64}");
     byte[] utf8 = Convert.FromBase64String(base64);
     string plaintext = Encoding.UTF8.GetString(utf8);
 
@@ -144,8 +143,9 @@ app.MapPost("/publish/package", async (HttpContext context, Database db) =>
     {
         db.PublishPackage(token, package);
     }
-    catch
+    catch (Exception e)
     {
+        Console.Error.WriteLine($"ERROR: Rolling back: {e.Message}");
         db.RollbackTransaction();
         context.Response.StatusCode = 400;
         return;
