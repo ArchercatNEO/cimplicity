@@ -94,6 +94,7 @@ public class Repository : IRepository
 
         JsonSerializerOptions deserializeOptions = new()
         {
+            IncludeFields = true,
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
         };
 

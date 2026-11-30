@@ -16,10 +16,9 @@ public class SourcesTab
     private List<KeyValuePair<string, Package>> _sortedPackages;
     private string? _selected;
 
-    private Button _reload;
-    private StackPanel _sources;
-    private Rectangle _nullPackage;
-    private Border _package;
+    private StackPanel _packagePanel;
+    private Border _packageVersions;
+    private Border _packageDetails;
     private DockPanel _view;
 
     public SourcesTab(Repository repository)
@@ -29,28 +28,34 @@ public class SourcesTab
         _sortedPackages = new();
         _selected = null;
 
-        _sources = new StackPanel();
-
-        _reload = new Button()
+        Border packagesBorder = new()
         {
-            Content = "Reload: http://localhost:8080/packages/c",
+            BorderThickness = new Thickness(5)
         };
 
-        _reload.Click += (_, _) => Reload();
+        StackPanel packagesSection = new();
 
-        _sources.Children.Add(_reload);
-
-        _nullPackage = new Rectangle()
+        Button reload = new Button()
         {
-            Fill = Brushes.Transparent,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
+            Content = "Reload: http://localhost:8080/packages/c"
         };
 
-        _package = new Border()
+        reload.Click += (_, _) => Reload();
+
+        _packagePanel = new StackPanel();
+
+        packagesSection.Children.Add(reload);
+        packagesSection.Children.Add(_packagePanel);
+        packagesBorder.Child = packagesSection;
+
+        _packageVersions = new Border()
         {
-            BorderThickness = new Thickness(5),
-            Child = _nullPackage,
+            BorderThickness = new Thickness(5)
+        };
+
+        _packageDetails = new Border()
+        {
+            BorderThickness = new Thickness(5)
         };
 
         _view = new DockPanel()
@@ -58,16 +63,9 @@ public class SourcesTab
             LastChildFill = true,
         };
 
-        var sourcesWrapper = new Border()
-        {
-            Child = _sources,
-            BorderThickness = new Thickness(5),
-        };
-
-        _view.Children.Add(sourcesWrapper);
-        _view.Children.Add(_package);
-
-        Reload();
+        _view.Children.Add(packagesBorder);
+        _view.Children.Add(_packageVersions);
+        _view.Children.Add(_packageDetails);
     }
 
     public Control View()
@@ -91,30 +89,43 @@ public class SourcesTab
             return string.Compare(left.Key, right.Key);
         });
 
-        _sources.Children.Clear();
-        _sources.Children.Add(_reload);
+        _packagePanel.Children.Clear();
         foreach (var (name, package) in _sortedPackages)
         {
-            var packageView = MakeDetailed(name, package);
-            var entry = MakeEntry(name, package, (_, _) =>
+            StackPanel packageVersions = new();
+            foreach (var (version, packageVersion) in package.Versions)
+            {
+                Control details = MakeDetails(name, version, packageVersion);
+
+                Control versionTab = MakeVersion(version, (_, _) =>
+                {
+                    _packageDetails.Child = details;
+                });
+
+                packageVersions.Children.Add(versionTab);
+            }
+
+            var entry = MakeEntry(name, (_, _) =>
             {
                 if (_selected == name)
                 {
                     _selected = null;
-                    _package.Child = _nullPackage;
+                    _packageVersions.Child = null;
+                    _packageDetails.Child = null;
                 }
                 else
                 {
                     _selected = name;
-                    _package.Child = packageView;
+                    _packageVersions.Child = packageVersions;
+                    _packageDetails.Child = null;
                 }
             });
 
-            _sources.Children.Add(entry);
+            _packagePanel.Children.Add(entry);
         }
     }
 
-    private static Control MakeEntry(string name, Package package, EventHandler<RoutedEventArgs> callback)
+    private static Control MakeEntry(string name, EventHandler<RoutedEventArgs> callback)
     {
         TextBlock label = new()
         {
@@ -134,32 +145,108 @@ public class SourcesTab
         return button;
     }
 
-    private static Control MakeDetailed(string name, Package package)
+    private static Control MakeVersion(string version, EventHandler<RoutedEventArgs> callback)
     {
-        var title = new TextBlock()
+        TextBlock label = new()
         {
-            Text = name,
-            FontSize = 30
+            Text = version,
+            HorizontalAlignment = HorizontalAlignment.Center
         };
 
-        var stack = new StackPanel()
+        Button button = new()
         {
+            Content = label,
+            Background = Brushes.DarkGray,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
         };
 
-        stack.Children.Add(title);
+        button.Click += callback;
+        return button;
+    }
 
-        foreach (var version in package.Versions)
+    private static Control MakeDetails(string name, string version, PackageVersion package)
+    {
+        TextBlock title = new TextBlock()
         {
-            var versionLabel = new TextBlock()
+            Text = $"{name} {version}",
+            FontSize = 50,
+            FontWeight = FontWeight.Bold
+        };
+
+        StackPanel featuresSection = new StackPanel();
+
+        TextBlock featuresTitle = new TextBlock()
+        {
+            Text = "Features",
+            FontSize = 30,
+            FontWeight = FontWeight.Bold
+        };
+
+        StackPanel featuresContent = new StackPanel();
+        foreach (string feature in package.Features)
+        {
+            TextBlock featuresLabel = new TextBlock()
             {
-                Text = version.Key
+                Text = feature
             };
 
-            stack.Children.Add(versionLabel);
+            featuresContent.Children.Add(featuresLabel);
         }
 
-        return stack;
+        featuresSection.Children.Add(featuresTitle);
+        featuresSection.Children.Add(featuresContent);
+
+        StackPanel dependenciesSection = new StackPanel();
+
+        TextBlock depedendenciesTitle = new TextBlock()
+        {
+            Text = "Depedencies",
+            FontSize = 30,
+            FontWeight = FontWeight.Bold
+        };
+
+        StackPanel dependenciesContent = new StackPanel();
+        foreach (Dependency dep in package.Dependencies)
+        {
+            StackPanel dependencyStack = new();
+
+            TextBlock summary = new TextBlock()
+            {
+                Text = $"{dep.Name} = {dep.Version}"
+            };
+
+            dependencyStack.Children.Add(summary);
+
+            string optionals = string.Join(", ", dep.Optionals);
+            TextBlock optionalBlock = new TextBlock()
+            {
+                Text = $"Optional: {optionals}"
+            };
+
+            dependencyStack.Children.Add(optionalBlock);
+
+            foreach (var (feature, enablers) in dep.Features)
+            {
+                string sufficient = string.Join(", ", enablers);
+                TextBlock featuresBlock = new TextBlock()
+                {
+                    Text = $"Feature: {feature} requires any of [{sufficient}]"
+                };
+
+                dependencyStack.Children.Add(featuresBlock);
+            }
+
+            dependenciesContent.Children.Add(dependencyStack);
+        }
+
+        dependenciesSection.Children.Add(depedendenciesTitle);
+        dependenciesSection.Children.Add(dependenciesContent);
+
+        StackPanel content = new StackPanel();
+        content.Children.Add(title);
+        content.Children.Add(featuresSection);
+        content.Children.Add(dependenciesSection);
+        return content;
     }
 }
