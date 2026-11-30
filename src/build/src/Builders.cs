@@ -84,7 +84,7 @@ public class DerivationBuilderLocal : IDerivationBuilder
             _linkArgs.Add($"-L{library.LibPath} -l{name}");
         }
 
-        foreach (string name in configuration.Dependencies.Local)
+        foreach (var (name, local) in configuration.Dependencies.Local)
         {
             _linkArgs.Add($"-L{_libPrefix}/{name}");
             _linkArgs.Add($"-l{name}");

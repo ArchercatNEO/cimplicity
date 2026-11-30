@@ -51,7 +51,7 @@ let
     };
 
     libraries = {};
-    local = [];
+    local = {};
   };
 
   normaliseDep = name: package: if builtins.typeOf package == "string" then {
@@ -63,7 +63,9 @@ let
 
   foldDependencies = acc: el: if builtins.elem el.name localProjects then
     acc // {
-      local = acc.local ++ [ el.name ];
+      local = acc.local // {
+        "${el.name}" = el;
+      };
     } else let
       enabledFeatures = if el ? "features" then
         # TODO: assumes that all features are enabled.

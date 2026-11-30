@@ -77,7 +77,7 @@ else
 void BuildLocalConfiguration(string target)
 {
     Configuration configuration = structuredAttrs.Packages[target];
-    foreach (string localDep in configuration.Dependencies.Local)
+    foreach (var (localDep, _) in configuration.Dependencies.Local)
     {
         BuildLocalConfiguration(localDep);
     }

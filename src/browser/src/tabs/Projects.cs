@@ -113,6 +113,19 @@ public class ProjectsTab
                     dependencies.Add(dependency);
                 }
 
+                foreach (var (name, local) in package.Dependencies.Local)
+                {
+                    Dependency dependency = new()
+                    {
+                        Name = name,
+                        Version = local.Version,
+                        Optionals = local.Optionals,
+                        Features = local.Features,
+                    };
+
+                    dependencies.Add(dependency);
+                }
+
                 PackagePublish publish = new()
                 {
                     Url = package.Repository,
@@ -209,7 +222,18 @@ public class ProjectsTab
         var dependencies = new StackPanel();
         foreach (var (depName, dep) in package.Dependencies.Libraries)
         {
-            var id = $"{depName} = {dep.DrvPath}";
+            var id = $"{depName} = {dep.Version}";
+            var depBlock = new TextBlock()
+            {
+                Text = id
+            };
+
+            dependencies.Children.Add(depBlock);
+        }
+
+        foreach (var (depName, dep) in package.Dependencies.Local)
+        {
+            var id = $"{depName} (local) = {dep.Version}";
             var depBlock = new TextBlock()
             {
                 Text = id
