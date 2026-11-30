@@ -126,13 +126,37 @@ public class ProjectsTab
                     dependencies.Add(dependency);
                 }
 
+                string root = Directory.GetCurrentDirectory();
+                bool foundGit = false;
+                while (!foundGit)
+                {
+                    string[] subdirs = Directory.GetDirectories(root);
+                    foreach (string subdir in subdirs)
+                    {
+                        string dirName = System.IO.Path.GetFileName(subdir);
+                        if (dirName == ".git")
+                        {
+                            foundGit = true;
+                            break;
+                        }   
+                    }
+
+                    if (!foundGit)
+                    {
+                        root = Directory.GetParent(root).FullName;
+                    }
+                }
+                
+                string head = root + "/.git/ORIG_HEAD";
+                string hash = File.ReadAllText(head).Trim();
+
                 PackagePublish publish = new()
                 {
                     Url = package.Repository,
                     Description = package.Description,
                     Name = package.Name,
                     Version = package.Version,
-                    Hash = "uuuuuuuuuuuuuuuuuu",
+                    Hash = hash,
                     Features = package.Features,
                     Dependencies = dependencies,
                 };
