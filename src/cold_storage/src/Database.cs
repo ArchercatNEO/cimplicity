@@ -1,75 +1,301 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Cimplicity.Types;
 using Microsoft.Data.Sqlite;
 
 namespace ColdStorage;
 
-public class Database : IDisposable
+public struct Session
 {
-    SqliteConnection connection;
-    SqliteTransaction? transaction;
-    public AuthorCommands Authors { get; set; }
-    JsonSerializerOptions serializeOptions;
+    public int userId;
+    public string username;
+    public DateTime lastAccess;
+}
+
+public class Database : IDisposable, IRepository
+{
+    private SqliteConnection _connection;
+    private SqliteTransaction? _transaction;
+    private Dictionary<string, Session> _activeSessions;
+    private AuthorCommands _authors;
+    private PackageCommands _packages;
+    private PackageVersionCommands _packageVersions;
+    private PackageFeatureCommands _packageFeatures;
+    private PackageDepedencyCommands _packageDependencies;
+    private PackageOptionalsCommands _packageOptionals;
+    private PackageDepedencyFeatureCommands _packageDependencyFeatures;
+    private JsonSerializerOptions _serializeOptions;
 
     public Database(string databasePath, JsonSerializerOptions serializeOptions)
     {
-        connection = new SqliteConnection($"Filename={databasePath}");
-        connection.Open();
+        _connection = new SqliteConnection($"Filename={databasePath}");
+        _connection.Open();
 
-        Authors = new AuthorCommands(connection);
+        _transaction = null;
 
-        this.serializeOptions = serializeOptions;
+        _activeSessions = new();
+
+        _authors = new AuthorCommands(_connection);
+        _packages = new PackageCommands(_connection);
+        _packageVersions = new PackageVersionCommands(_connection);
+        _packageFeatures = new PackageFeatureCommands(_connection);
+        _packageDependencies = new PackageDepedencyCommands(_connection);
+        _packageOptionals = new PackageOptionalsCommands(_connection);
+        _packageDependencyFeatures = new PackageDepedencyFeatureCommands(_connection);
+
+        _serializeOptions = serializeOptions;
     }
 
     ~Database()
     {
-        // TODO: dispose the connection
+        _connection.Close();
+        _connection.Dispose();
     }
 
     public void Dispose()
     {
-        connection.Close();
-        connection.Dispose();
+        _connection.Close();
+        _connection.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     public void BeginTransaction()
     {
-        transaction = connection.BeginTransaction();
+        _transaction = _connection.BeginTransaction();
+        _authors.BeginTransaction(_transaction);
+        _packages.BeginTransaction(_transaction);
+        _packageVersions.BeginTransaction(_transaction);
+        _packageFeatures.BeginTransaction(_transaction);
+        _packageDependencies.BeginTransaction(_transaction);
+        _packageOptionals.BeginTransaction(_transaction);
+        _packageDependencyFeatures.BeginTransaction(_transaction);
     }
 
     public void RollbackTransaction()
     {
-        Debug.Assert(transaction != null);
-        transaction.Rollback();
-        transaction.Dispose();
-        transaction = null;
+        Debug.Assert(_transaction != null);
+        _authors.EndTransaction();
+        _packages.EndTransaction();
+        _packageVersions.EndTransaction();
+        _packageFeatures.EndTransaction();
+        _packageDependencies.EndTransaction();
+        _packageOptionals.EndTransaction();
+        _packageDependencyFeatures.EndTransaction();
+        _transaction.Rollback();
+        _transaction.Dispose();
+        _transaction = null;
     }
 
     public void CommitTransaction()
     {
-        Debug.Assert(transaction != null);
-        transaction.Commit();
-        transaction.Dispose();
-        transaction = null;
+        Debug.Assert(_transaction != null);
+        _authors.EndTransaction();
+        _packages.EndTransaction();
+        _packageVersions.EndTransaction();
+        _packageFeatures.EndTransaction();
+        _packageDependencies.EndTransaction();
+        _packageOptionals.EndTransaction();
+        _packageDependencyFeatures.EndTransaction();
+        _transaction.Commit();
+        _transaction.Dispose();
+        _transaction = null;
     }
 
-    void CreateDatabaseV1()
+    public Dictionary<string, Package>? GetPackages()
     {
-        using SqliteCommand createAuthors = connection.CreateCommand();
-        createAuthors.CommandText = """
+        List<PackageCommands.Package>? internalPackages = _packages.GetPackages();
+        if (internalPackages == null)
+        {
+            return null;
+        }
+
+        Dictionary<string, Package> packages = new();
+        foreach (PackageCommands.Package internalPackage in internalPackages)
+        {
+            var internalVersions = _packageVersions.GetVersions(internalPackage.id);
+            if (internalVersions == null)
+            {
+                continue;
+            }
+
+            Dictionary<string, PackageVersion> versions = new();
+            foreach (var internalVersion in internalVersions)
+            {
+                var internalFeatures = _packageFeatures.GetFeatures(internalVersion.id);
+                if (internalFeatures == null)
+                {
+                    continue;
+                }
+
+                var features = internalFeatures.Select(feature => feature.name).ToList();
+
+                var internalDependenices = _packageDependencies.GetDependencies(internalVersion.id);
+                if (internalDependenices == null)
+                {
+                    continue;
+                }
+
+                var dependencies = internalDependenices.Select(dependency =>
+                {
+                    var internalOptionals = _packageOptionals.GetOptionals(dependency.pairId) ?? new();
+                    var optionals = internalOptionals.Select(optional => optional.feature).ToList();
+
+                    var internalDependencyFeatures = _packageDependencyFeatures.GetDependencyFeatures(dependency.pairId);
+                    Dictionary<string, List<string>> dependencyFeatures = new();
+                    dependencyFeatures = internalDependencyFeatures.Aggregate(dependencyFeatures, (accum, dependencyFeature) =>
+                    {
+                        accum.Add(dependencyFeature.feature, dependencyFeature.sufficientFeatures);
+                        return accum;
+                    });
+
+
+                    return new Dependency()
+                    {
+                        Name = dependency.name,
+                        Version = dependency.version,
+                        Optionals = optionals,
+                        Features = dependencyFeatures,
+                    };
+                }).ToList();
+
+                PackageVersion version = new()
+                {
+                    Hash = internalVersion.hash,
+                    Features = features,
+                    Dependencies = dependencies
+                };
+
+                versions.Add(internalVersion.version, version);
+            }
+
+            Package package = new()
+            {
+                Src = internalPackage.url,
+                Versions = versions
+            };
+
+            packages.Add(internalPackage.name, package);
+        }
+
+        return packages;
+    }
+
+    public string? Register(string username, string password)
+    {
+        int userId = _authors.Insert(username, password);
+
+        byte[] noise = new byte[16];
+        Random.Shared.NextBytes(noise);
+        byte[] hashedNoise = SHA256.HashData(noise);
+        string sessionToken = Convert.ToBase64String(hashedNoise);
+
+        Session newSession = new Session()
+        {
+            userId = userId,
+            username = username,
+            lastAccess = DateTime.UtcNow
+        };
+
+        _activeSessions.Add(sessionToken, newSession);
+
+        return sessionToken;
+    }
+
+    public void Login(string username, string password)
+    {
+        bool success;
+        _authors.Login(username, password, out success);
+    }
+
+    public void PublishPackage(string token, PackagePublish package)
+    {
+        bool loggedIn = _activeSessions.TryGetValue(token, out Session session);
+        if (!loggedIn)
+        {
+            // TODO: fail
+            return;
+        }
+
+        DateTime timeout = session.lastAccess.AddMinutes(15);
+        if (session.lastAccess.CompareTo(timeout) >= 0)
+        {
+            // TODO: connection timed out.
+            return;
+        }
+
+        session.lastAccess = DateTime.UtcNow;
+        _activeSessions[token] = session;
+
+        bool exists = _packages.TryGetPackage(package.Name, out PackageCommands.Package dbPackage);
+        if (exists)
+        {
+            // TODO: already exists
+            return;
+        }
+
+        _packages.Insert(session.userId, package);
+        PublishPackageVersion(token, package);
+    }
+
+    public void PublishPackageVersion(string token, PackageVersionPublish package)
+    {
+        bool loggedIn = _activeSessions.TryGetValue(token, out Session session);
+        if (!loggedIn)
+        {
+            // TODO: fail
+            return;
+        }
+
+        DateTime timeout = session.lastAccess.AddMinutes(15);
+        if (session.lastAccess.CompareTo(timeout) >= 0)
+        {
+            // TODO: connection timed out.
+            return;
+        }
+
+        session.lastAccess = DateTime.UtcNow;
+        _activeSessions[token] = session;
+
+        bool exists = _packages.TryGetPackage(package.Name, out PackageCommands.Package dbPackage);
+        if (!exists)
+        {
+            // TODO: package doesn't exist
+            return;
+        }
+
+        if (session.userId != dbPackage.userId)
+        {
+            // TODO: user doesn't match
+            return;
+        }
+
+        _packageVersions.InsertPackage(dbPackage.id, package);
+        _packageFeatures.InsertFeatures(dbPackage.id, package);
+
+        List<int> pairIds = _packageDependencies.InsertDependencies(dbPackage.id, package);
+        Debug.Assert(pairIds.Count == package.Dependencies.Count, "Dependency count doesn't match");
+        for (int i = 0; i < pairIds.Count; i++)
+        {
+            int pairId = pairIds[i];
+            Dependency dependency = package.Dependencies[i];
+
+            _packageOptionals.InsertOptionals(pairId, dependency);
+            _packageDependencyFeatures.InsertDependencyFeatures(pairId, dependency);
+        }
+    }
+
+    public void CreateDatabaseV1()
+    {
+        using SqliteCommand createDatabase = _connection.CreateCommand();
+        createDatabase.CommandText = """
             CREATE TABLE Authors (
                 UserID integer PRIMARY KEY,
                 Username varchar(64),
                 PasswordHash char(44),
                 PasswordSalt char(44)
             );
-        """;
 
-        createAuthors.ExecuteNonQuery();
-
-        using SqliteCommand createPackages = connection.CreateCommand();
-        createPackages.CommandText = """
             CREATE TABLE Packages (
                 PackageID integer PRIMARY KEY,
                 UserID int,
@@ -77,56 +303,56 @@ public class Database : IDisposable
                 PackageDescription text,
                 Url varchar(256)
             );
-        """;
 
-        createPackages.ExecuteNonQuery();
-
-        using SqliteCommand createPackagesVersions = connection.CreateCommand();
-        createPackagesVersions.CommandText = """
             CREATE TABLE PackageVersions (
                 PackageVersionID integer PRIMARY KEY,
                 PackageID int,
                 Version varchar(32),
                 Hash char(44)
             );
-        """;
 
-        createPackagesVersions.ExecuteNonQuery();
-
-        using SqliteCommand createPackageFeatures = connection.CreateCommand();
-        createPackageFeatures.CommandText = """
             CREATE TABLE PackageFeatures (
                 PackageFeatureID integer PRIMARY KEY,
                 PackageVersionID int,
                 FeatureName varchar(32)
             );
-        """;
 
-        createPackageFeatures.ExecuteNonQuery();
+            CREATE TABLE PackageDependenciesV2 (
+                DependencyPairID INTEGER PRIMARY KEY,
+                PackageVersionID INT,
+                DependencyID INT,
+                DependencyVersions VARCHAR(16)
+            );
 
-        using SqliteCommand createPackageDependencies = connection.CreateCommand();
-        createPackageDependencies.CommandText = """
+            CREATE TABLE PackageDependencyOptionalsV2 (
+                DependencyOptionalID INTEGER PRIMARY KEY,
+                DependencyPairID INT,
+                PackageFeatureID INT
+            );
+
+            CREATE TABLE PackageDependencyFeaturesV2 (
+                DependencyFeatureID INTEGER PRIMARY KEY,
+                DependencyPairID INT,
+                DependencyFeatureName VARCHAR(32)
+            );
+
+            CREATE TABLE PackageDependencyFeatureOptionalsV2 (
+                FeatureOptionalID INTEGER PRIMARY KEY,
+                DependencyFeatureID INT,
+                PackageFeatureID INT
+            );
+
             CREATE TABLE PackageDependencies (
                 PackagePairID INTEGER PRIMARY KEY,
                 PackageVersionID INT,
                 DependencyVersionID INT
             );
-        """;
 
-        createPackageDependencies.ExecuteNonQuery();
-
-        using SqliteCommand createPackageDependenciesOptional = connection.CreateCommand();
-        createPackageDependenciesOptional.CommandText = """
             CREATE TABLE PackageDependencyOptionals (
                 PackagePairID INT,
                 FeatureID INT
             );
-        """;
 
-        createPackageDependenciesOptional.ExecuteNonQuery();
-
-        using SqliteCommand createPackageDependencyFeatures = connection.CreateCommand();
-        createPackageDependencyFeatures.CommandText = """
             CREATE TABLE PackageDependencyFeatures (
                 PackagePairID INT,
                 DependencyFeatureID INT,
@@ -134,12 +360,12 @@ public class Database : IDisposable
             );
         """;
 
-        createPackageDependencyFeatures.ExecuteNonQuery();
+        createDatabase.ExecuteNonQuery();
     }
 
     public string QueryPackages()
     {
-        using SqliteCommand selectPackages = connection.CreateCommand();
+        using SqliteCommand selectPackages = _connection.CreateCommand();
         selectPackages.CommandText = """
             SELECT Url, PackageName, Version, Hash, PackageVersionID
             FROM Packages, PackageVersions
@@ -158,7 +384,7 @@ public class Database : IDisposable
 
             List<string> features = GetPackageFeatures(packageVersionId);
 
-            using SqliteCommand selectPackageDependencies = connection.CreateCommand();
+            using SqliteCommand selectPackageDependencies = _connection.CreateCommand();
             selectPackageDependencies.CommandText = """
                 SELECT PackagePairID, PackageName, Version
                 FROM PackageDependencies, PackageVersions, Packages
@@ -215,12 +441,12 @@ public class Database : IDisposable
             }
         }
 
-        return JsonSerializer.Serialize(packages, serializeOptions);
+        return JsonSerializer.Serialize(packages, _serializeOptions);
     }
 
     private List<string> GetPackageFeatures(int packageVersionId)
     {
-        using SqliteCommand selectPackageFeatures = connection.CreateCommand();
+        using SqliteCommand selectPackageFeatures = _connection.CreateCommand();
         selectPackageFeatures.CommandText = """
             SELECT FeatureName
             FROM PackageFeatures
@@ -242,7 +468,7 @@ public class Database : IDisposable
 
     private List<string> GetDependencyOptionals(int pairId)
     {
-        using SqliteCommand selectDependencyOptionals = connection.CreateCommand();
+        using SqliteCommand selectDependencyOptionals = _connection.CreateCommand();
         selectDependencyOptionals.CommandText = """
             SELECT FeatureName
             FROM PackageDependencyOptionals, PackageFeatures
@@ -265,7 +491,7 @@ public class Database : IDisposable
 
     private Dictionary<string, List<string>> GetDependencyFeatures(int pairId)
     {
-        using SqliteCommand selectDependencyFeatures = connection.CreateCommand();
+        using SqliteCommand selectDependencyFeatures = _connection.CreateCommand();
         selectDependencyFeatures.CommandText = """
             SELECT DependencyFeatureID, FeatureName
             FROM PackageDependencyFeatures, PackageFeatures
@@ -288,7 +514,7 @@ public class Database : IDisposable
             }
             else
             {
-                using SqliteCommand selectOptionalFeatures = connection.CreateCommand();
+                using SqliteCommand selectOptionalFeatures = _connection.CreateCommand();
                 selectOptionalFeatures.CommandText = """
                     SELECT FeatureName
                     FROM PackageDependencyFeatures, PackageFeatures
@@ -319,15 +545,14 @@ public class Database : IDisposable
         CreateDatabaseV1();
 
         // Testing does not require a strong password.
-        Authors.Insert("ArchercatNEO", "Password1234");
-        Authors.Insert("OENtacrehcrA", "4321drowssaP");
+        _authors.Insert("ArchercatNEO", "Password1234");
+        _authors.Insert("OENtacrehcrA", "4321drowssaP");
 
         string[] packages = ["dav1d", "svt-av1", "libx264", "libx265"];
         foreach (string package in packages)
         {
             PackagePublish publish = new()
             {
-                SessionToken = 67,
                 Url = $"https://archercatneo.com/{package}",
                 Description = "Your Mum",
                 Name = package,
@@ -359,7 +584,6 @@ public class Database : IDisposable
 
         PackagePublish ffmpreg = new()
         {
-            SessionToken = 67,
             Url = $"https://archercatneo.com/ffmpreg",
             Description = "The best video encoder/decoder",
             Name = "ffmpreg",
@@ -383,7 +607,7 @@ public class Database : IDisposable
     public Error PackageInsert(string username, PackagePublish package)
     {
         // TODO: can this be combined into a single query?
-        using SqliteCommand useridQuery = connection.CreateCommand();
+        using SqliteCommand useridQuery = _connection.CreateCommand();
         useridQuery.CommandText = """
             SELECT UserID
             FROM Authors
@@ -401,7 +625,7 @@ public class Database : IDisposable
 
         int userId = reader.GetInt32(0);
 
-        using SqliteCommand insertQuery = connection.CreateCommand();
+        using SqliteCommand insertQuery = _connection.CreateCommand();
         insertQuery.CommandText = """
             INSERT INTO Packages
             VALUES(NULL, $userId, $packageName, $packageDescription, $url);
@@ -421,7 +645,7 @@ public class Database : IDisposable
     public Error PackageVersionInsert(PackageVersionPublish package)
     {
         // TODO: can this be combined into a single query?
-        using SqliteCommand packageidQuery = connection.CreateCommand();
+        using SqliteCommand packageidQuery = _connection.CreateCommand();
         packageidQuery.CommandText = """
             SELECT PackageID
             FROM Packages
@@ -439,7 +663,7 @@ public class Database : IDisposable
 
         int packageId = reader.GetInt32(0);
 
-        using SqliteCommand command = connection.CreateCommand();
+        using SqliteCommand command = _connection.CreateCommand();
         command.CommandText = """
             INSERT INTO PackageVersions
             VALUES(NULL, $packageId, $packageVersion, $hash);
@@ -451,7 +675,7 @@ public class Database : IDisposable
 
         command.ExecuteNonQuery();
 
-        using SqliteCommand packageVersionIdQuery = connection.CreateCommand();
+        using SqliteCommand packageVersionIdQuery = _connection.CreateCommand();
         packageVersionIdQuery.CommandText = """
             SELECT PackageVersionID
             FROM PackageVersions
@@ -483,7 +707,7 @@ public class Database : IDisposable
 
     private Error PackageFeaturesInsert(int packageId, List<string> features)
     {
-        SqliteCommand insertFeature = connection.CreateCommand();
+        SqliteCommand insertFeature = _connection.CreateCommand();
         insertFeature.CommandText = """
             INSERT INTO PackageFeatures
             VALUES (NULL, $packageId, $name)
@@ -506,7 +730,7 @@ public class Database : IDisposable
 
     private Error PackageDependenciesInsert(int packageId, List<Dependency> dependencies)
     {
-        SqliteCommand insertPackageDependencies = connection.CreateCommand();
+        SqliteCommand insertPackageDependencies = _connection.CreateCommand();
         insertPackageDependencies.CommandText = """
             INSERT INTO PackageDependencies
             VALUES (NULL, $packageId, $dependencyId)
@@ -520,7 +744,7 @@ public class Database : IDisposable
 
         foreach (Dependency dependency in dependencies)
         {
-            SqliteCommand selectPackageId = connection.CreateCommand();
+            SqliteCommand selectPackageId = _connection.CreateCommand();
             selectPackageId.CommandText = """
                 SELECT PackageVersionID
                 FROM Packages, PackageVersions
@@ -543,7 +767,7 @@ public class Database : IDisposable
             dependencyIdParamater.Value = dependencyId;
             insertPackageDependencies.ExecuteNonQuery();
 
-            SqliteCommand selectPairId = connection.CreateCommand();
+            SqliteCommand selectPairId = _connection.CreateCommand();
             selectPairId.CommandText = """
                 SELECT PackagePairID
                 FROM PackageDependencies
@@ -565,7 +789,7 @@ public class Database : IDisposable
 
             foreach (string feature in dependency.Optionals)
             {
-                SqliteCommand selectFeatureId = connection.CreateCommand();
+                SqliteCommand selectFeatureId = _connection.CreateCommand();
                 selectFeatureId.CommandText = """
                     SELECT PackageFeatureID
                     FROM PackageFeatures
@@ -585,7 +809,7 @@ public class Database : IDisposable
 
                 int featureId = featureIdReader.GetInt32(0);
 
-                SqliteCommand insertPackageOptionals = connection.CreateCommand();
+                SqliteCommand insertPackageOptionals = _connection.CreateCommand();
                 insertPackageOptionals.CommandText = """
                     INSERT INTO PackageDependencyOptionals
                     VALUES ($pairId, $featureId)
@@ -599,7 +823,7 @@ public class Database : IDisposable
 
             foreach (var (optionalFeature, enablingFeatures) in dependency.Features)
             {
-                SqliteCommand selectDependencyFeatureId = connection.CreateCommand();
+                SqliteCommand selectDependencyFeatureId = _connection.CreateCommand();
                 selectDependencyFeatureId.CommandText = """
                     SELECT PackageFeatureID
                     FROM PackageFeatures
@@ -621,7 +845,7 @@ public class Database : IDisposable
 
                 if (enablingFeatures.Count == 0)
                 {
-                    SqliteCommand insertDependencyFeatureSingle = connection.CreateCommand();
+                    SqliteCommand insertDependencyFeatureSingle = _connection.CreateCommand();
                     insertDependencyFeatureSingle.CommandText = """
                         INSERT INTO PackageDependencyFeatures
                         VALUES ($pairId, $featureId, NULL)
@@ -637,7 +861,7 @@ public class Database : IDisposable
                     // I'm a never nester
                     foreach (string enablingFeature in enablingFeatures)
                     {
-                        SqliteCommand selectPackageFeatureId = connection.CreateCommand();
+                        SqliteCommand selectPackageFeatureId = _connection.CreateCommand();
                         selectPackageFeatureId.CommandText = """
                             SELECT PackageFeatureID
                             FROM PackageFeatures
@@ -657,7 +881,7 @@ public class Database : IDisposable
 
                         int packageFeatureId = packageFeatureIdReader.GetInt32(0);
 
-                        SqliteCommand insertDependencyFeatureOptional = connection.CreateCommand();
+                        SqliteCommand insertDependencyFeatureOptional = _connection.CreateCommand();
                         insertDependencyFeatureOptional.CommandText = """
                             INSERT INTO PackageDependencyFeatures
                             VALUES ($pairId, $featureId, $packageFeatureId)

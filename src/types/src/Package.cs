@@ -29,7 +29,6 @@ public class PackagePublish : PackageVersionPublish
 
 public class PackageVersionPublish
 {
-    public required int SessionToken;
     public required string Name;
     public required string Version;
     public required string Hash;

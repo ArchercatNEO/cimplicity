@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -29,6 +30,11 @@ if (rebuild)
     File.Delete(databasePath);
 }
 
+JsonSerializerOptions deserializeOptions = new()
+{
+    IncludeFields = true,
+};
+
 JsonSerializerOptions serializeOptions = new()
 {
     Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -42,7 +48,7 @@ Database database = new Database(databasePath, serializeOptions);
 if (rebuild)
 {
     database.BeginTransaction();
-    database.WriteDatabase();
+    database.CreateDatabaseV1();
     database.CommitTransaction();
 }
 
@@ -51,67 +57,104 @@ builder.Services.AddSingleton<Database>(database);
 
 var app = builder.Build();
 
-app.MapGet("/packages/c", (Database db) =>
+app.MapGet("/packages/c", (HttpContext context, Database db) =>
 {
-    string response = db.QueryPackages();
-    return Results.Content(response, "application/json", Encoding.UTF8, 200);
+    Dictionary<string, Package>? packages = db.GetPackages();
+    if (packages == null)
+    {
+        Console.Error.WriteLine("ERROR: Failed to query packages.");
+        return Results.StatusCode(400);
+    }
+
+    string content = JsonSerializer.Serialize(packages, serializeOptions);
+    return Results.Json(packages, serializeOptions, "application/json", 200);
 });
 
-// TODO: this feels insecure... (are URLs encypted?)
 app.MapPost("/auth", (HttpContext context, Database db) =>
 {
-    var args = context.Request.Query;
-    if (!args.TryGetValue("username", out var username))
+    string? header = context.Request.Headers.Authorization;
+    if (header == null)
     {
-        Console.Error.WriteLine("ERROR: missing username");
-        return Results.StatusCode(400);
+        Console.Error.WriteLine("ERROR: Missing HTTP authentication headers.");
+        context.Response.StatusCode = 400;
+        return;
     }
 
-    if (!args.TryGetValue("password", out var password))
+    string[] sections = header.Split(' ');
+    if (sections[0] != "Basic")
     {
-        Console.Error.WriteLine("ERROR: missing password");
-        return Results.StatusCode(400);
+        Console.Error.WriteLine("ERROR: HTTP authentication only supports Basic.");
+        context.Response.StatusCode = 400;
+        return;
     }
 
-    Error err = db.Authors.Insert(username!, password!);
+    string base64 = sections[1];
+    byte[] utf8 = Convert.FromBase64String(base64);
+    string plaintext = Encoding.UTF8.GetString(utf8);
 
-    return Results.StatusCode(200);
+    int index = -1;
+    for (int i = 0; i < plaintext.Length; i++)
+    {
+        if (plaintext[i] == ':')
+        {
+            index = i;
+            break;
+        }
+    }
+
+    if (index == -1)
+    {
+        Console.Error.WriteLine("ERROR: HTTP authentication header formatted wrong.");
+        context.Response.StatusCode = 400;
+        return;
+    }
+
+
+    string username = plaintext.Substring(0, index);
+    string password = plaintext.Substring(index);
+
+    string? sessionToken = database.Register(username, password);
+    Debug.Assert(sessionToken != null);
+
+    context.Response.StatusCode = 200;
+    context.Response.Cookies.Append("SessionToken", sessionToken);
 });
 
 app.MapPost("/publish/package", async (HttpContext context, Database db) =>
 {
-    if (context.Request.ContentLength is null)
+    bool loggedIn = context.Request.Cookies.TryGetValue("SessionToken", out string? token);
+    if (token == null)
     {
-        // Length Required
-        return Results.StatusCode(411);
+        context.Response.StatusCode = 400;
+        return;
     }
 
-    long size = context.Request.ContentLength.Value;
-    byte[] buffer = new byte[size];
-    await context.Request.Body.ReadExactlyAsync(buffer);
-    string body = Encoding.ASCII.GetString(buffer);
-
-    PackagePublish? package = JsonSerializer.Deserialize<PackagePublish>(body);
+    PackagePublish? package = await JsonSerializer.DeserializeAsync<PackagePublish>(context.Request.Body, deserializeOptions);
     if (package is null)
     {
         // Bad Request
-        return Results.StatusCode(400);
+        context.Response.StatusCode = 400;
+        return;
     }
 
-    // TODO: find from session token
-    string author = "archercatneo";
     db.BeginTransaction();
-    Error result = db.PackageInsert(author, package);
-    if (result != Error.Ok)
+
+    try
     {
-        // Not Found
+        db.PublishPackage(token, package);
+    }
+    catch (Exception e)
+    {
+        Console.Error.WriteLine($"ERROR: Rolling back: {e.Message}");
         db.RollbackTransaction();
-        return Results.StatusCode(404);
+        context.Response.StatusCode = 400;
+        return;
     }
 
     // Ok
     db.CommitTransaction();
-    return Results.StatusCode(200);
+    context.Response.StatusCode = 200;
+    return;
 });
 
 app.MapPost("/publish/version", async (HttpContext context, Database db) =>

@@ -21,6 +21,8 @@ public class Configuration
     const int HASH_LENGTH = 27;
 
     public required string Name { get; set; }
+    public string? Description { get; set; }
+    public string? Repository { get; set; }
     public required string Version { get; set; }
     public required string Src { get; set; }
     public required List<string> Features { get; set; }
@@ -61,6 +63,9 @@ public class Dependencies
 
 public class ResolvedDependency
 {
+    public required string Version { get; set; }
+    public required List<string> Optionals { get; set; }
+    public required Dictionary<string, List<string>> Features { get; set; }
     public required string DrvPath { get; set; }
     public required string Type { get; set; }
 }

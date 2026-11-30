@@ -2,8 +2,8 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
-using Avalonia.Layout;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Cimplicity.Types;
 
@@ -11,14 +11,16 @@ namespace Cimplicity.Browser.Tabs;
 
 public class ProjectsTab
 {
+    private Repository _repository;
     private string? _expanded;
     private Rectangle _nullPackage;
     private StackPanel _projects;
     private Border _packageBorder;
     private DockPanel _view;
 
-    public ProjectsTab()
+    public ProjectsTab(Repository repository)
     {
+        _repository = repository;
         _expanded = null;
 
         _nullPackage = new Rectangle()
@@ -95,7 +97,36 @@ public class ProjectsTab
         _projects.Children.Clear();
         foreach (var (name, package) in attrs.Packages)
         {
-            var view = MakeExpandedView(name, package);
+            var view = MakeExpandedView(name, package, (sender, args) =>
+            {
+                List<Dependency> dependencies = new();
+                foreach (var (name, library) in package.Dependencies.Libraries)
+                {
+                    Dependency dependency = new()
+                    {
+                        Name = name,
+                        Version = library.Version,
+                        Optionals = library.Optionals,
+                        Features = library.Features,
+                    };
+
+                    dependencies.Add(dependency);
+                }
+
+                PackagePublish publish = new()
+                {
+                    Url = package.Repository,
+                    Description = package.Description,
+                    Name = package.Name,
+                    Version = package.Version,
+                    Hash = "uuuuuuuuuuuuuuuuuu",
+                    Features = package.Features,
+                    Dependencies = dependencies,
+                };
+
+                _repository.PublishPackage("", publish);
+            });
+
             var sidebar = MakeExpandButton(name, package, (sender, args) =>
             {
                 if (_expanded == name)
@@ -127,15 +158,30 @@ public class ProjectsTab
         return button;
     }
 
-    private static Control MakeExpandedView(string name, Configuration package)
+    private static Control MakeExpandedView(string name, Configuration package, EventHandler<RoutedEventArgs> callback)
     {
         var content = new StackPanel();
 
-        var header = new TextBlock()
+        var header = new StackPanel()
+        {
+            Orientation = Orientation.Horizontal
+        };
+
+        var headerTitle = new TextBlock()
         {
             Text = name,
             FontSize = 30
         };
+
+        var headerPublish = new Button()
+        {
+            Content = "Publish"
+        };
+
+        headerPublish.Click += callback;
+
+        header.Children.Add(headerTitle);
+        header.Children.Add(headerPublish);
 
         var featureHeader = new TextBlock()
         {

@@ -8,16 +8,17 @@ namespace Cimplicity.Browser.Tabs;
 public class RepositoryTab
 {
     private StackPanel _view;
+    private string? _sessionToken;
 
-    public RepositoryTab()
+    public RepositoryTab(Repository repository)
     {
         var usernameLabel = new TextBlock()
         {
-            Text = "Username: "    
+            Text = "Username: "
         };
 
         var usernameInput = new TextBox();
-        
+
         var username = new StackPanel()
         {
             Orientation = Orientation.Horizontal
@@ -28,11 +29,11 @@ public class RepositoryTab
 
         var passwordLabel = new TextBlock()
         {
-            Text = "Password: "    
+            Text = "Password: "
         };
 
         var passwordInput = new TextBox();
-        
+
         var password = new StackPanel()
         {
             Orientation = Orientation.Horizontal
@@ -40,8 +41,8 @@ public class RepositoryTab
 
         password.Children.Add(passwordLabel);
         password.Children.Add(passwordInput);
-        
-        
+
+
         var submit = new Button()
         {
             Content = "Register"
@@ -49,7 +50,18 @@ public class RepositoryTab
 
         submit.Click += (_, _) =>
         {
-            var url = $"http://auth?username={usernameInput.Text}&password={passwordInput.Text}";  
+            // TODO: display a warning that these fields are required.
+            if (usernameInput.Text == null)
+            {
+                return;
+            }
+
+            if (passwordInput.Text == null)
+            {
+                return;
+            }
+
+            _sessionToken = repository.Register(usernameInput.Text, passwordInput.Text);
         };
 
         _view = new StackPanel();

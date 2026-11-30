@@ -40,20 +40,13 @@
       };
 
       importProjectsWith = import "${self}/src/nix/importProjectsWith.nix" {
-        inherit self;
-        inherit (self.lib) mkConfiguration;
+        inherit (pkgs) lib gcc nixVersions;
       };
 
       importProjects = self.lib.importProjectsWith self.lib.findDependency;
 
       mkAttrs = import "${self}/src/nix/mkAttrs.nix" {
         inherit (pkgs.writers) writeJSON;
-      };
-
-      mkConfiguration = import "${self}/src/nix/mkConfiguration.nix" {
-        inherit self;
-        inherit (self.packages) cimplicity;
-        inherit (pkgs) gcc nixVersions;
       };
 
       mkDerivation = import "${self}/src/nix/mkDerivation.nix" {
@@ -69,7 +62,9 @@
     };
 
     configurations = lib.importProjects [
-      "${self}/tests/ffmpreg"
+      "${self}/tests/dav4d"
+      "${self}/tests/ffmgreg"
+      "${self}/tests/z264"
     ];
 
     structuredAttrs = lib.mkAttrs {
