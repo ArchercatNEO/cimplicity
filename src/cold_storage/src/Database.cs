@@ -24,6 +24,7 @@ public class Database : IDisposable, IRepository
     private PackageFeatureCommands _packageFeatures;
     private PackageDepedencyCommands _packageDependencies;
     private PackageOptionalsCommands _packageOptionals;
+    private PackageDepedencyFeatureCommands _packageDependencyFeatures;
     private JsonSerializerOptions _serializeOptions;
 
     public Database(string databasePath, JsonSerializerOptions serializeOptions)
@@ -41,6 +42,7 @@ public class Database : IDisposable, IRepository
         _packageFeatures = new PackageFeatureCommands(_connection);
         _packageDependencies = new PackageDepedencyCommands(_connection);
         _packageOptionals = new PackageOptionalsCommands(_connection);
+        _packageDependencyFeatures = new PackageDepedencyFeatureCommands(_connection);
 
         _serializeOptions = serializeOptions;
     }
@@ -67,6 +69,7 @@ public class Database : IDisposable, IRepository
         _packageFeatures.BeginTransaction(_transaction);
         _packageDependencies.BeginTransaction(_transaction);
         _packageOptionals.BeginTransaction(_transaction);
+        _packageDependencyFeatures.BeginTransaction(_transaction);
     }
 
     public void RollbackTransaction()
@@ -78,6 +81,7 @@ public class Database : IDisposable, IRepository
         _packageFeatures.EndTransaction();
         _packageDependencies.EndTransaction();
         _packageOptionals.EndTransaction();
+        _packageDependencyFeatures.EndTransaction();
         _transaction.Rollback();
         _transaction.Dispose();
         _transaction = null;
@@ -92,6 +96,7 @@ public class Database : IDisposable, IRepository
         _packageFeatures.EndTransaction();
         _packageDependencies.EndTransaction();
         _packageOptionals.EndTransaction();
+        _packageDependencyFeatures.EndTransaction();
         _transaction.Commit();
         _transaction.Dispose();
         _transaction = null;
@@ -135,12 +140,22 @@ public class Database : IDisposable, IRepository
                 {
                     var internalOptionals = _packageOptionals.GetOptionals(dependency.pairId) ?? new();
                     var optionals = internalOptionals.Select(optional => optional.feature).ToList();
+
+                    var internalDependencyFeatures = _packageDependencyFeatures.GetDependencyFeatures(dependency.pairId);
+                    Dictionary<string, List<string>> dependencyFeatures = new();
+                    dependencyFeatures = internalDependencyFeatures.Aggregate(dependencyFeatures, (accum, dependencyFeature) =>
+                    {
+                        accum.Add(dependencyFeature.feature, dependencyFeature.sufficientFeatures);
+                        return accum;
+                    });
+
+
                     return new Dependency()
                     {
                         Name = dependency.name,
                         Version = dependency.version,
                         Optionals = optionals,
-                        Features = new(),
+                        Features = dependencyFeatures,
                     };
                 }).ToList();
 
@@ -266,6 +281,7 @@ public class Database : IDisposable, IRepository
             Dependency dependency = package.Dependencies[i];
 
             _packageOptionals.InsertOptionals(pairId, dependency);
+            _packageDependencyFeatures.InsertDependencyFeatures(pairId, dependency);
         }
     }
 

@@ -777,3 +777,200 @@ public class PackageOptionalsCommands
         return optionalIds;
     }
 }
+
+public class PackageDepedencyFeatureCommands
+{
+    private SqliteCommand _selectFeaturesCommand;
+    private SqliteParameter _selectFeaturesPairId;
+    private SqliteCommand _selectOptionalsCommand;
+    private SqliteParameter _selectOptionalsDependencyFeatureId;
+    private SqliteCommand _insertFeaturesCommand;
+    private SqliteParameter _insertFeaturesPairId;
+    private SqliteParameter _insertFeaturesName;
+    private SqliteCommand _insertOptionalsCommand;
+    private SqliteParameter _insertOptionalsDependencyFeatureId;
+    private SqliteParameter _insertOptionalsFeature;
+
+    public PackageDepedencyFeatureCommands(SqliteConnection connection)
+    {
+        _selectFeaturesCommand = connection.CreateCommand();
+        _selectFeaturesCommand.CommandText = """
+            SELECT DependencyFeatureID, DependencyFeatureName
+            FROM PackageDependencyFeaturesV2
+            WHERE PackageDependencyFeaturesV2.DependencyPairID = $pairId;
+        """;
+
+        _selectFeaturesPairId = _selectFeaturesCommand.CreateParameter();
+        _selectFeaturesPairId.ParameterName = "pairId";
+        _selectFeaturesCommand.Parameters.Add(_selectFeaturesPairId);
+
+        _selectOptionalsCommand = connection.CreateCommand();
+        _selectOptionalsCommand.CommandText = """
+            SELECT PackageFeatures.FeatureName
+            FROM PackageDependencyFeatureOptionalsV2, PackageFeatures
+            WHERE PackageDependencyFeatureOptionalsV2.DependencyFeatureID = $dependencyFeature
+            AND PackageDependencyFeatureOptionalsV2.PackageFeatureID = PackageFeatures.PackageFeatureID;
+        """;
+
+        _selectOptionalsDependencyFeatureId = _selectOptionalsCommand.CreateParameter();
+        _selectOptionalsDependencyFeatureId.ParameterName = "dependencyFeature";
+        _selectOptionalsCommand.Parameters.Add(_selectOptionalsDependencyFeatureId);
+
+        _insertFeaturesCommand = connection.CreateCommand();
+        _insertFeaturesCommand.CommandText = """
+            INSERT INTO PackageDependencyFeaturesV2
+            VALUES (NULL, $packagePairId, $featureName)
+            RETURNING DependencyFeatureID;
+        """;
+
+        _insertFeaturesPairId = _insertFeaturesCommand.CreateParameter();
+        _insertFeaturesPairId.ParameterName = "packagePairId";
+        _insertFeaturesCommand.Parameters.Add(_insertFeaturesPairId);
+
+        _insertFeaturesName = _insertFeaturesCommand.CreateParameter();
+        _insertFeaturesName.ParameterName = "featureName";
+        _insertFeaturesCommand.Parameters.Add(_insertFeaturesName);
+
+        _insertOptionalsCommand = connection.CreateCommand();
+        _insertOptionalsCommand.CommandText = """
+            INSERT INTO PackageDependencyFeatureOptionalsV2
+            SELECT NULL, $dependencyFeature, PackageFeatures.PackageFeatureID
+            FROM PackageDependencyFeaturesV2, PackageDependenciesV2, PackageFeatures
+            WHERE PackageDependencyFeaturesV2.DependencyFeatureID = $dependencyFeature
+            AND PackageDependencyFeaturesV2.DependencyPairID = PackageDependenciesV2.DependencyPairID
+            AND PackageDependenciesV2.PackageVersionID = PackageFeatures.PackageVersionID
+            AND PackageFeatures.FeatureName = $featureName
+            RETURNING FeatureOptionalID;
+        """;
+
+        _insertOptionalsDependencyFeatureId = _insertOptionalsCommand.CreateParameter();
+        _insertOptionalsDependencyFeatureId.ParameterName = "dependencyFeature";
+        _insertOptionalsCommand.Parameters.Add(_insertOptionalsDependencyFeatureId);
+
+        _insertOptionalsFeature = _insertOptionalsCommand.CreateParameter();
+        _insertOptionalsFeature.ParameterName = "featureName";
+        _insertOptionalsCommand.Parameters.Add(_insertOptionalsFeature);
+    }
+
+    public void BeginTransaction(SqliteTransaction transaction)
+    {
+        _selectFeaturesCommand.Transaction = transaction;
+        _selectOptionalsCommand.Transaction = transaction;
+        _insertFeaturesCommand.Transaction = transaction;
+        _insertOptionalsCommand.Transaction = transaction;
+    }
+
+    public void EndTransaction()
+    {
+        _selectFeaturesCommand.Transaction = null;
+        _selectOptionalsCommand.Transaction = null;
+        _insertFeaturesCommand.Transaction = null;
+        _insertOptionalsCommand.Transaction = null;
+    }
+
+    public struct DependencyFeatures
+    {
+        public int id;
+        public string feature;
+        public List<string> sufficientFeatures;
+    }
+
+    public List<DependencyFeatures> GetDependencyFeatures(int dependencyPair)
+    {
+        _selectFeaturesPairId.Value = dependencyPair;
+
+        SqliteDataReader reader;
+        try
+        {
+            reader = _selectFeaturesCommand.ExecuteReader();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"ERROR: PackageDepedencyFeatureCommands::GetDependencyFeatures: {e.Message}");
+            return new();
+        }
+
+        List<DependencyFeatures> features = new();
+        while (reader.Read())
+        {
+            int dependencyFeatureId = reader.GetInt32(0);
+            string featureName = reader.GetString(1);
+
+            _selectOptionalsDependencyFeatureId.Value = dependencyFeatureId;
+
+            SqliteDataReader innerReader;
+            try
+            {
+                innerReader = _selectOptionalsCommand.ExecuteReader();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"ERROR: PackageDepedencyFeatureCommands::GetDependencyFeatures: {e.Message}");
+                return new();
+            }
+
+            List<string> enablers = new();
+            while (innerReader.Read())
+            {
+                string enabler = innerReader.GetString(0);
+                enablers.Add(enabler);
+            }
+
+            DependencyFeatures dependencyFeatures = new();
+            dependencyFeatures.id = dependencyFeatureId;
+            dependencyFeatures.feature = featureName;
+            dependencyFeatures.sufficientFeatures = enablers;
+            features.Add(dependencyFeatures);
+
+            innerReader.Close();
+        }
+
+        reader.Close();
+
+        return features;
+    }
+
+    public void InsertDependencyFeatures(int dependencyPair, Dependency dependency)
+    {
+        _insertFeaturesPairId.Value = dependencyPair;
+
+        SqliteDataReader reader;
+        foreach (var (feature, enablers) in dependency.Features)
+        {
+            Console.WriteLine($"{dependency.Name} = {feature}");
+            _insertFeaturesName.Value = feature;
+
+            try
+            {
+                reader = _insertFeaturesCommand.ExecuteReader();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"ERROR: PackageDepedencyFeatureCommands::InsertDependencyFeatures: {e.Message}");
+                return;
+            }
+
+            reader.Read();
+            int dependencyFeatureId = reader.GetInt32(0);
+            reader.Close();
+
+            _insertOptionalsDependencyFeatureId.Value = dependencyFeatureId;
+            foreach (string enabler in enablers)
+            {
+                _insertOptionalsFeature.Value = enabler;
+
+                try
+                {
+                    reader = _insertOptionalsCommand.ExecuteReader();
+                }
+                catch (Exception e)
+                {
+                    Console.Error.WriteLine($"ERROR: PackageDepedencyFeatureCommands::InsertDependencyFeatures: {e.Message}");
+                    return;
+                }
+
+                reader.Close();
+            }
+        }
+    }
+}
