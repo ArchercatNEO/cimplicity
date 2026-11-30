@@ -12,6 +12,8 @@
       "out" = "./artifacts";
       "obj" = "./artifacts/obj";
       "bin" = "./artifacts/bin";
+      "dev" = "./artifacts/include";
+      "lib" = "./artifacts/lib";
     };
     
     packages = configurations;

@@ -37,6 +37,50 @@ let
     type = "library";
   };
 
+  localProjects = paths
+    |> builtins.map (path: let
+        manifest = import (path + "/package.nix");
+      in manifest.pname
+    );
+
+  # TODO: find a way to not depend on gcc/nix.
+  initialDependencies = {
+    executables = {
+      nix = nixDrv;
+      gcc = gccDrv;
+    };
+
+    libraries = {};
+    local = {};
+  };
+
+  normaliseDep = name: package: if builtins.typeOf package == "string" then {
+    inherit name;
+    version = package;
+  } else package // {
+    inherit name;
+  };
+
+  foldDependencies = acc: el: if builtins.elem el.name localProjects then
+    acc // {
+      local = acc.local // {
+        "${el.name}" = el;
+      };
+    } else let
+      enabledFeatures = if el ? "features" then
+        # TODO: assumes that all features are enabled.
+        lib.mapAttrsToList (name: value: name)
+        else [];
+
+      functor = findDependency el.name el.version;
+      drv = functor enabledFeatures;
+      extraAttrs = expandLibrary drv;
+    in acc {
+      libraries = acc.libraries // {
+        "${el.name}" = el // extraAttrs;
+      };
+    };
+
   importProject = root: let
     manifest = import (root + "/package.nix");
     src = root + "/src";
@@ -45,37 +89,15 @@ let
     repository = manifest.repository or null;
     features = manifest.features or [];
 
-    callDependency = name: package: let
-      version = if builtins.typeOf package == "string" then package
-        else package.version;
-
-      enabledFeatures = if package ? "features" then
-        # TODO: assumes that all features are enabled.
-        lib.mapAttrsToList (name: value: name)
-        else [];
-
-      functor = findDependency name version;
-      drv = functor enabledFeatures;
-      extraAttrs = expandLibrary drv;
-    in package // extraAttrs;
-
-    libraries = (manifest.dependencies or {})
-      |> builtins.mapAttrs callDependency;
-
+    dependencies = (manifest.dependencies or {})
+      |> lib.mapAttrsToList normaliseDep
+      |> builtins.foldl' foldDependencies initialDependencies;
   in {
     "${manifest.pname}" = {
-      inherit src description repository features;
+      inherit src description repository features dependencies;
       inherit (manifest) version;
       
       name = manifest.pname;
-
-      dependencies = {
-        libraries = libraries;
-        executables = {
-          nix = nixDrv;
-          gcc = gccDrv;
-        };
-      };
     };
   };
   

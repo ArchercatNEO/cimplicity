@@ -1,6 +1,7 @@
 #include <stdio.h>
 
-#include <dav1d/dav1d.h>
+#include <dav4d/dav4d.h>
+#include <z264/z264.h>
 
 #include "codecs/av1.h"
 #include "codecs/h264.h"
@@ -10,11 +11,14 @@
 int main(int argc, char **argv) {
     printf("Wasting your GPU with busywork\n");
 
-    encode_av1();
-#ifdef FEATURE_DAV1D
-    decode_av1();
-#else
-    printf("You loser can't even download an AV1 decoder.\n");
+#ifdef FEATURE_DAV4D
+    dav4d_encode();
+    dav4d_decode();
+#endif
+
+#ifdef FEATURE_Z264
+    z264_encode();
+    z264_decode();
 #endif
     
     encode_h264();

@@ -13,6 +13,8 @@ public class StructuredOutputs
     public required string Out { get; set; }
     public string? Obj { get; set; }
     public string? Bin { get; set; }
+    public string? Dev { get; set; }
+    public string? Lib { get; set; }
 }
 
 public class Configuration
@@ -59,6 +61,14 @@ public class Dependencies
 {
     public required Dictionary<string, ExecutableDependency> Executables { get; set; }
     public required Dictionary<string, LibraryDependency> Libraries { get; set; }
+    public required Dictionary<string, LocalDependency> Local { get; set; }
+}
+
+public class LocalDependency
+{
+    public required string Version { get; set; }
+    public required List<string> Optionals { get; set; }
+    public required Dictionary<string, List<string>> Features { get; set; }
 }
 
 public class ResolvedDependency

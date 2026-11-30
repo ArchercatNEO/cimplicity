@@ -1,10 +1,10 @@
 {
-  pname = "x264";
+  pname = "z264";
   description = "A library for compressing into the complex plane.";
-  repository = "https://github.com/ArchercatNEO/z264";
+  repository = "https://github.com/ArchercatNEO/cimplicity";
   version = "1.2.0";
 
   features = [
-    "x86-asm"
+    "x86_asm"
   ];
 }

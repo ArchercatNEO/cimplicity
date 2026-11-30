@@ -1,51 +1,72 @@
 using System.Diagnostics;
+using System.Diagnostics.Tracing;
 using System.Text;
 using System.Text.Json;
 using Cimplicity.Types;
 
 namespace Cimplicity.Build;
 
+public enum TargetType
+{
+    Unknown,
+    Executable,
+    Library
+}
+
 public interface IDerivationBuilder
 {
+    public void SetTargetType(TargetType targetType);
     public void AddObject(string filePath);
+    public void AddHeader(string filePath);
     public void LinkObjects();
 }
 
 public class DerivationBuilderLocal : IDerivationBuilder
 {
+    private TargetType _targetType;
+
     // In/Out paths
-    string _projectRoot;
-    string _srcPrefix;
+    private string _name;
+    private string _projectRoot;
+    private string _srcPrefix;
     private string _outPrefix;
-    string _objPrefix;
-    string _binPrefix;
+    private string _objPrefix;
+    private string _binPrefix;
+    private string _devPrefix;
+    private string _libPrefix;
     // Toolchain paths
-    string _compiler;
-    string _compilerPath;
+    private string _compiler;
+    private string _compilerPath;
     // Args
-    List<string> _ccArgs;
-    List<string> _linkArgs;
-    List<string> _objects;
-    List<CompileCommand> _compileCommands;
+    private List<string> _ccArgs;
+    private List<string> _linkArgs;
+    private List<string> _objects;
+    private List<CompileCommand> _compileCommands;
 
     public DerivationBuilderLocal(StructuredAttrs attrs, string target)
     {
         Debug.Assert(attrs.Outputs.Obj != null);
         Debug.Assert(attrs.Outputs.Bin != null);
+        Debug.Assert(attrs.Outputs.Dev != null);
+        Debug.Assert(attrs.Outputs.Lib != null);
 
         Configuration configuration = attrs.Packages[target];
         string relativePath = Path.GetRelativePath(attrs.Root, configuration.Src);
         string absolutePath = Path.GetFullPath(relativePath);
 
-        this._projectRoot = Directory.GetCurrentDirectory();
-        this._srcPrefix = absolutePath;
-        this._outPrefix = Path.GetFullPath(attrs.Outputs.Out);
-        this._objPrefix = Path.GetFullPath(attrs.Outputs.Obj) + $"/{configuration.Name}";
-        this._binPrefix = Path.GetFullPath(attrs.Outputs.Bin) + $"/{configuration.Name}/{configuration.Name}";
-        this._ccArgs = new List<string>();
-        this._linkArgs = new List<string>();
-        this._objects = new List<string>();
-        this._compileCommands = new List<CompileCommand>();
+        _targetType = TargetType.Unknown;
+        _name = target;
+        _projectRoot = Directory.GetCurrentDirectory();
+        _srcPrefix = absolutePath;
+        _outPrefix = Path.GetFullPath(attrs.Outputs.Out);
+        _objPrefix = Path.GetFullPath(attrs.Outputs.Obj) + $"/{configuration.Name}";
+        _binPrefix = Path.GetFullPath(attrs.Outputs.Bin) + $"/{configuration.Name}/{configuration.Name}";
+        _devPrefix = Path.GetFullPath(attrs.Outputs.Dev);
+        _libPrefix = Path.GetFullPath(attrs.Outputs.Lib);
+        _ccArgs = new List<string>();
+        _linkArgs = new List<string>();
+        _objects = new List<string>();
+        _compileCommands = new List<CompileCommand>();
 
         _ccArgs.Add("-c");
 
@@ -63,6 +84,19 @@ public class DerivationBuilderLocal : IDerivationBuilder
             _linkArgs.Add($"-L{library.LibPath} -l{name}");
         }
 
+        foreach (var (name, local) in configuration.Dependencies.Local)
+        {
+            _linkArgs.Add($"-L{_libPrefix}/{name}");
+            _linkArgs.Add($"-l{name}");
+            _linkArgs.Add($"-Wl,-rpath={_libPrefix}/{name}");
+        }
+
+        if (configuration.Dependencies.Local.Count != 0)
+        {
+            _ccArgs.Add($"-isystem{_devPrefix}");
+        }
+
+
         foreach (var (name, executable) in configuration.Dependencies.Executables)
         {
             if (executable.Type == "compiler")
@@ -76,8 +110,15 @@ public class DerivationBuilderLocal : IDerivationBuilder
         Debug.Assert(_compilerPath != null);
     }
 
+    public void SetTargetType(TargetType targetType)
+    {
+        _targetType = targetType;
+    }
+
     public void AddObject(string filePath)
     {
+        Debug.Assert(_targetType != TargetType.Unknown);
+
         string srcPath = _srcPrefix + "/" + filePath;
         string objPath = _objPrefix + "/" + filePath + ".o";
 
@@ -87,6 +128,11 @@ public class DerivationBuilderLocal : IDerivationBuilder
 
         string args = string.Join(' ', _ccArgs);
         args += $" -o {objPath} {srcPath}";
+        if (_targetType == TargetType.Library)
+        {
+            args += " -fPIC";
+        }
+
         Console.WriteLine($"{_compiler} {args}");
 
         Process compile = new Process();
@@ -108,14 +154,42 @@ public class DerivationBuilderLocal : IDerivationBuilder
         _compileCommands.Add(command);
     }
 
+    public void AddHeader(string filePath)
+    {
+        string devPrefix = _devPrefix + $"/{_name}";
+        string srcPath = _srcPrefix + "/" + filePath;
+        string dstPath = devPrefix + "/" + filePath;
+
+        DirectoryInfo? directory = Directory.GetParent(dstPath);
+        Debug.Assert(directory != null);
+        directory.Create();
+
+        File.Copy(srcPath, dstPath, true);
+    }
+
     public void LinkObjects()
     {
-        string executablePath = _binPrefix;
-        DirectoryInfo? executableDir = Directory.GetParent(executablePath);
-        Debug.Assert(executableDir != null);
-        executableDir.Create();
+        string outpath;
+        if (_targetType == TargetType.Executable)
+        {
+            outpath = _binPrefix;
+            DirectoryInfo? executableDir = Directory.GetParent(outpath);
+            Debug.Assert(executableDir != null);
+            executableDir.Create();
+        }
+        else
+        {
+            outpath = _libPrefix + $"/{_name}/lib{_name}.so";
+            DirectoryInfo? libDir = Directory.GetParent(outpath);
+            Debug.Assert(libDir != null);
+            libDir.Create();
+        }
 
         string args = string.Join(' ', _linkArgs);
+        if (_targetType == TargetType.Library)
+        {
+            args += " -shared";
+        }
 
         StringBuilder objects = new();
         foreach (string objectPath in this._objects)
@@ -123,13 +197,13 @@ public class DerivationBuilderLocal : IDerivationBuilder
             objects.Append(objectPath + " ");
         }
 
+        Console.WriteLine($"{_compiler} -o {outpath} {args} {objects}");
+
         Process compile = new Process();
         compile.StartInfo.FileName = _compilerPath;
-        compile.StartInfo.Arguments = $"-o {executablePath} {args} {objects}";
+        compile.StartInfo.Arguments = $"-o {outpath} {args} {objects}";
         compile.Start();
         compile.WaitForExit();
-
-        Console.WriteLine($"{_compiler} {args} {objects}");
 
         JsonSerializerOptions options = new()
         {
@@ -192,6 +266,10 @@ public class DerivationBuilderNix : IDerivationBuilder
             }
         }
 
+        Debug.Assert(_compiler != null);
+        Debug.Assert(_compilerPath != null);
+        Debug.Assert(_nixPath != null);
+
         _hasher = new Hasher();
 
         this._jsonOptions = jsonOptions;
@@ -202,11 +280,11 @@ public class DerivationBuilderNix : IDerivationBuilder
         _objOutputs.Add("out", new ContentAddressedFloating("nar", "sha256"));
 
         // TODO: not magic numbers
-        string srcHash = configuration.DependencyHash("src");
+        string? srcHash = configuration.DependencyHash("src");
         _objInputSrcs = new();
         _objInputSrcs.Add(srcHash);
 
-        string compilerDrvHash = configuration.DependencyHash(_compiler);
+        string? compilerDrvHash = configuration.DependencyHash(_compiler);
         Output compilerDrv = new()
         {
             dynamicOutputs = new(),
@@ -246,6 +324,11 @@ public class DerivationBuilderNix : IDerivationBuilder
             _linkArgs.Add($"-L{dependency.LibPath}");
             _linkArgs.Add($"-l{name}");
         }
+    }
+
+    public void SetTargetType(TargetType targetType)
+    {
+
     }
 
     /// <summary>
@@ -301,6 +384,11 @@ public class DerivationBuilderNix : IDerivationBuilder
         };
 
         _linkInputDrvs.Add(objectHash, objectDrv);
+    }
+
+    public void AddHeader(string filePath)
+    {
+
     }
 
     public void LinkObjects()

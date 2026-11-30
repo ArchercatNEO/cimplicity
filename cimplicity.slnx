@@ -3,8 +3,8 @@
   <Folder Name="/src/browser/">
     <Project Path="src/browser/src/Browser.csproj" />
   </Folder>
-  <Folder Name="/src/cimplicity_internal/">
-    <Project Path="src/cimplicity_internal/src/CimplicityInternal.csproj" />
+  <Folder Name="/src/build/">
+    <Project Path="src/build/src/Cimplicity.Build.csproj" />
   </Folder>
   <Folder Name="/src/cold_storage/">
     <Project Path="src/cold_storage/src/ColdStorage.csproj" />
