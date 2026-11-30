@@ -64,6 +64,7 @@ public class Database : IDisposable, IRepository
         _authors.BeginTransaction(_transaction);
         _packages.BeginTransaction(_transaction);
         _packageVersions.BeginTransaction(_transaction);
+        _packageDependencies.BeginTransaction(_transaction);
     }
 
     public void RollbackTransaction()
@@ -72,6 +73,7 @@ public class Database : IDisposable, IRepository
         _authors.EndTransaction();
         _packages.EndTransaction();
         _packageVersions.EndTransaction();
+        _packageDependencies.EndTransaction();
         _transaction.Rollback();
         _transaction.Dispose();
         _transaction = null;
@@ -83,6 +85,7 @@ public class Database : IDisposable, IRepository
         _authors.EndTransaction();
         _packages.EndTransaction();
         _packageVersions.EndTransaction();
+        _packageDependencies.EndTransaction();
         _transaction.Commit();
         _transaction.Dispose();
         _transaction = null;
@@ -247,24 +250,20 @@ public class Database : IDisposable, IRepository
         }
 
         _packageVersions.InsertPackage(dbPackage.id, package);
+        _packageDependencies.InsertDependencies(dbPackage.id, package);
     }
 
     public void CreateDatabaseV1()
     {
-        using SqliteCommand createAuthors = _connection.CreateCommand();
-        createAuthors.CommandText = """
+        using SqliteCommand createDatabase = _connection.CreateCommand();
+        createDatabase.CommandText = """
             CREATE TABLE Authors (
                 UserID integer PRIMARY KEY,
                 Username varchar(64),
                 PasswordHash char(44),
                 PasswordSalt char(44)
             );
-        """;
 
-        createAuthors.ExecuteNonQuery();
-
-        using SqliteCommand createPackages = _connection.CreateCommand();
-        createPackages.CommandText = """
             CREATE TABLE Packages (
                 PackageID integer PRIMARY KEY,
                 UserID int,
@@ -272,56 +271,56 @@ public class Database : IDisposable, IRepository
                 PackageDescription text,
                 Url varchar(256)
             );
-        """;
 
-        createPackages.ExecuteNonQuery();
-
-        using SqliteCommand createPackagesVersions = _connection.CreateCommand();
-        createPackagesVersions.CommandText = """
             CREATE TABLE PackageVersions (
                 PackageVersionID integer PRIMARY KEY,
                 PackageID int,
                 Version varchar(32),
                 Hash char(44)
             );
-        """;
 
-        createPackagesVersions.ExecuteNonQuery();
-
-        using SqliteCommand createPackageFeatures = _connection.CreateCommand();
-        createPackageFeatures.CommandText = """
             CREATE TABLE PackageFeatures (
                 PackageFeatureID integer PRIMARY KEY,
                 PackageVersionID int,
                 FeatureName varchar(32)
             );
-        """;
 
-        createPackageFeatures.ExecuteNonQuery();
+            CREATE TABLE PackageDependenciesV2 (
+                DependencyPairID INTEGER PRIMARY KEY,
+                PackageVersionID INT,
+                DependencyID INT,
+                DependencyVersions VARCHAR(16)
+            );
 
-        using SqliteCommand createPackageDependencies = _connection.CreateCommand();
-        createPackageDependencies.CommandText = """
+            CREATE TABLE PackageDependencyOptionalsV2 (
+                DependencyOptionalID INTEGER PRIMARY KEY,
+                DependencyID INT,
+                PackageFeatureID INT
+            );
+
+            CREATE TABLE PackageDependencyFeaturesV2 (
+                DependencyFeatureID INTEGER PRIMARY KEY,
+                DependencyID INT,
+                DependencyFeatureName VARCHAR(32)
+            );
+
+            CREATE TABLE PackageDependencyFeatureOptionalsV2 (
+                FeatureOptionalID INTEGER PRIMARY KEY,
+                DependencyFeatureID INT,
+                PackageFeatureID INT
+            );
+
             CREATE TABLE PackageDependencies (
                 PackagePairID INTEGER PRIMARY KEY,
                 PackageVersionID INT,
                 DependencyVersionID INT
             );
-        """;
 
-        createPackageDependencies.ExecuteNonQuery();
-
-        using SqliteCommand createPackageDependenciesOptional = _connection.CreateCommand();
-        createPackageDependenciesOptional.CommandText = """
             CREATE TABLE PackageDependencyOptionals (
                 PackagePairID INT,
                 FeatureID INT
             );
-        """;
 
-        createPackageDependenciesOptional.ExecuteNonQuery();
-
-        using SqliteCommand createPackageDependencyFeatures = _connection.CreateCommand();
-        createPackageDependencyFeatures.CommandText = """
             CREATE TABLE PackageDependencyFeatures (
                 PackagePairID INT,
                 DependencyFeatureID INT,
@@ -329,7 +328,7 @@ public class Database : IDisposable, IRepository
             );
         """;
 
-        createPackageDependencyFeatures.ExecuteNonQuery();
+        createDatabase.ExecuteNonQuery();
     }
 
     public string QueryPackages()

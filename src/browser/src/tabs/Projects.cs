@@ -109,6 +109,8 @@ public class ProjectsTab
                         Optionals = library.Optionals,
                         Features = library.Features,
                     };
+
+                    dependencies.Add(dependency);
                 }
 
                 PackagePublish publish = new()

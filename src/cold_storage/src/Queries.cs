@@ -418,6 +418,9 @@ public class PackageFeatureCommands
 {
     private SqliteCommand _selectCommand;
     private SqliteParameter _selectPackageId;
+    private SqliteCommand _insertCommand;
+    private SqliteParameter _insertPackageId;
+    private SqliteParameter _insertFeatureName;
 
     public PackageFeatureCommands(SqliteConnection connection)
     {
@@ -431,6 +434,25 @@ public class PackageFeatureCommands
         _selectPackageId = _selectCommand.CreateParameter();
         _selectPackageId.ParameterName = "packageId";
         _selectCommand.Parameters.Add(_selectPackageId);
+
+        _insertCommand = connection.CreateCommand();
+        _insertCommand.CommandText = """
+            INSERT INTO PackageFeatures
+            VALUES (NULL, $packageId, $featureName);
+
+            SELECT PackageFeatureID
+            FROM PackageFeatures
+            WHERE PackageFeatures.PackageId = $packageId
+            AND PackageFeatures.FeatureName = $featureName;
+        """;
+
+        _insertPackageId = _insertCommand.CreateParameter();
+        _insertPackageId.ParameterName = "packageId";
+        _insertCommand.Parameters.Add(_insertPackageId);
+
+        _insertFeatureName = _insertCommand.CreateParameter();
+        _insertFeatureName.ParameterName = "featureName";
+        _insertCommand.Parameters.Add(_insertFeatureName);
     }
 
     public struct Feature
@@ -467,33 +489,103 @@ public class PackageFeatureCommands
 
         return features;
     }
+
+    public List<int> InsertFeatures(int packageId, PackageVersionPublish package)
+    {
+        _insertPackageId.Value = packageId;
+
+        List<int> featureIds = new();
+        foreach (string feature in package.Features)
+        {
+            _insertFeatureName.Value = feature;
+
+            SqliteDataReader reader;
+            try
+            {
+                reader = _selectCommand.ExecuteReader();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"ERROR: PackageFeatureCommands::InsertFeatures: {e.Message}");
+                break;
+            }
+
+            reader.Read();
+            int featureId = reader.GetInt32(0);
+            featureIds.Add(featureId);
+            reader.Close();
+        }
+
+        return featureIds;
+    }
 }
 
 public class PackageDepedencyCommands
 {
     private SqliteCommand _selectCommand;
     private SqliteParameter _selectPackageId;
+    private SqliteCommand _insertCommand;
+    private SqliteParameter _insertPackageId;
+    private SqliteParameter _insertDependencyName;
+    private SqliteParameter _insertDependencyVersions;
 
     public PackageDepedencyCommands(SqliteConnection connection)
     {
         _selectCommand = connection.CreateCommand();
         _selectCommand.CommandText = """
-            SELECT PackagePairID, DependencyVersionID, Packages.PackageName, PackageVersions.Version
-            FROM PackageDependencies, PackageVersions, Packages
-            WHERE Packages.PackageID = PackageVersions.PackageID
-            AND PackageVersions.PackageVersionID = PackageDependencies.DependencyVersionID
-            AND PackageDependencies.PackageVersionID = $packageId
+            SELECT DependencyPairID, PackageVersionID, Packages.PackageName, DependencyVersions
+            FROM PackageDependenciesV2, Packages
+            WHERE Packages.PackageID = PackageDependenciesV2.DependencyID
+            AND PackageDependenciesV2.PackageVersionID = $packageId
         """;
 
         _selectPackageId = _selectCommand.CreateParameter();
         _selectPackageId.ParameterName = "packageId";
         _selectCommand.Parameters.Add(_selectPackageId);
+
+        _insertCommand = connection.CreateCommand();
+        _insertCommand.CommandText = """
+            INSERT INTO PackageDependenciesV2
+            SELECT NULL, $packageId, PackageID, $dependencyVersions
+            FROM Packages
+            WHERE PackageName = $dependencyName;
+
+            SELECT PackageDependenciesV2.DependencyPairID
+            FROM PackageDependenciesV2, Packages
+            WHERE PackageDependenciesV2.PackageVersionID = $packageId
+            AND PackageDependenciesV2.DependencyID = Packages.PackageID
+            AND Packages.PackageName = $dependencyName;
+        """;
+
+        _insertPackageId = _insertCommand.CreateParameter();
+        _insertPackageId.ParameterName = "packageId";
+        _insertCommand.Parameters.Add(_insertPackageId);
+
+        _insertDependencyName = _insertCommand.CreateParameter();
+        _insertDependencyName.ParameterName = "dependencyName";
+        _insertCommand.Parameters.Add(_insertDependencyName);
+
+        _insertDependencyVersions = _insertCommand.CreateParameter();
+        _insertDependencyVersions.ParameterName = "dependencyVersions";
+        _insertCommand.Parameters.Add(_insertDependencyVersions);
+    }
+
+    public void BeginTransaction(SqliteTransaction transaction)
+    {
+        _selectCommand.Transaction = transaction;
+        _insertCommand.Transaction = transaction;
+    }
+
+    public void EndTransaction()
+    {
+        _selectCommand.Transaction = null;
+        _insertCommand.Transaction = null;
     }
 
     public struct Dependency
     {
-        public int id;
         public int pairId;
+        public int parentId;
         public string name;
         public string version;
     }
@@ -517,8 +609,8 @@ public class PackageDepedencyCommands
         while (reader.Read())
         {
             Dependency dependency = new();
-            dependency.pairId = reader.GetInt32(0); // The PairId is the primary key.
-            dependency.id = reader.GetInt32(1);
+            dependency.pairId = reader.GetInt32(0);
+            dependency.parentId = reader.GetInt32(1);
             dependency.name = reader.GetString(2);
             dependency.version = reader.GetString(3);
             dependencies.Add(dependency);
@@ -527,6 +619,37 @@ public class PackageDepedencyCommands
         reader.Close();
 
         return dependencies;
+    }
+
+    public List<int> InsertDependencies(int packageId, PackageVersionPublish package)
+    {
+        _insertPackageId.Value = packageId;
+
+        List<int> dependencyIds = new();
+        foreach (var dependency in package.Dependencies)
+        {
+            Console.WriteLine($"Insert {package.Name} -> {dependency.Name}");
+            _insertDependencyName.Value = dependency.Name;
+            _insertDependencyVersions.Value = dependency.Version;
+
+            SqliteDataReader reader;
+            try
+            {
+                reader = _insertCommand.ExecuteReader();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"ERROR: PackageDepedencyCommands::InsertDependencies: {e.Message}");
+                return new();
+            }
+
+            reader.Read();
+            int dependencyId = reader.GetInt32(0);
+            reader.Close();
+            dependencyIds.Add(dependencyId);
+        }
+
+        return dependencyIds;
     }
 }
 

@@ -1,20 +1,20 @@
 {
   pname = "ffmgreg";
   description = "An audio/video antiplexer";
-  repository = "https://ArchercatNEO/ffmgreg";
+  repository = "https://github.com/ArchercatNEO/ffmgreg";
   version = "1.0.0";
 
   features = [
     "x86-asm"
-    "dav1d"
-    "x264"
+    "dav4d"
+    "z264"
   ];
 
   dependencies = {
     dav1d = {
-      version = "^1.2.3";
+      version = "^1.0.0";
       optionals = [
-        "dav1d"
+        "dav4d"
       ];
       features = {
         x86-asm = [
@@ -23,9 +23,9 @@
       };
     };
     x264 = {
-      version = "^3.1.4";
+      version = "^1.1.0";
       optionals = [
-        "x264"
+        "z264"
       ];
       features = {
         x86-asm = [

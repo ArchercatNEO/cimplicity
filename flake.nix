@@ -62,7 +62,9 @@
     };
 
     configurations = lib.importProjects [
-      "${self}/tests/ffmpreg"
+      "${self}/tests/dav4d"
+      "${self}/tests/ffmgreg"
+      "${self}/tests/z264"
     ];
 
     structuredAttrs = lib.mkAttrs {
