@@ -1,10 +1,10 @@
 {
-  pname = "dav1d";
+  pname = "dav4d";
   description = "dav4d is a decoder from the 4th dimension";
-  repository = "https://ArchercatNEO/dav4d";
+  repository = "https://github.com/ArchercatNEO/cimplicity";
   version = "1.0.1";
 
   features = [
-    "x86-asm"
+    "x86_asm"
   ];
 }
