@@ -13,7 +13,7 @@
     };
 
     dotnet = pkgs.dotnetCorePackages.combinePackages [
-      pkgs.dotnetCorePackages.dotnet_10_0_4xx.sdk
+      pkgs.dotnetCorePackages.dotnet_10.sdk
       pkgs.dotnetCorePackages.dotnet_9.sdk
       pkgs.dotnetCorePackages.dotnet_8.sdk
     ];
@@ -25,6 +25,10 @@
       pkgs.wayland
     ];
 
+    cimplicity = pkgs.callPackage "${self}/src/build/package.nix" {
+      inherit self;
+    };
+
     lib = {
       findDependencyWith = import "${self}/src/nix/findDependencyWith.nix";
 
@@ -33,14 +37,10 @@
         crates = {}; # TODO: import from database
       };
 
-      importPackage = import "${self}/src/nix/importPackage.nix" {
-        inherit self;
-        inherit (self.lib) findDependencyWith mkDerivation;
-        inherit (pkgs) fetchFromGitHub;
-      };
-
       importProjectsWith = import "${self}/src/nix/importProjectsWith.nix" {
-        inherit (pkgs) lib gcc nixVersions;
+        inherit (pkgs) lib nixVersions coreutils;
+        gcc = pkgs.stdenv.cc;
+        bash = pkgs.stdenv.shellPackage;
       };
 
       importProjects = self.lib.importProjectsWith self.lib.findDependency;
@@ -49,15 +49,8 @@
         inherit (pkgs.writers) writeJSON;
       };
 
-      mkDerivation = import "${self}/src/nix/mkDerivation.nix" {
-        inherit self;
-        inherit (self.packages) cimplicity;
-        inherit (pkgs) gcc nixVersions;
-      };
-
-      # TODO: implement
-      mkPackages = configurations: {
-
+      mkPackages = import "${self}/src/nix/mkPackages.nix" {
+        inherit cimplicity;
       };
     };
 
@@ -72,10 +65,11 @@
       inherit configurations;
     };
 
-    packages = (lib.mkPackages configurations) // {
-      cimplicity = pkgs.callPackage "${self}/src/cimplicity_internal/package.nix" {
-        inherit self;
-      };
+    packages = (lib.mkPackages {
+      root = self;
+      inherit configurations;
+    }) // {
+      inherit cimplicity;
     };
   in {
     inherit lib;

@@ -1,5 +1,7 @@
 {
   lib,
+  bash,
+  coreutils,
   gcc,
   nixVersions
 }:
@@ -26,6 +28,18 @@ let
     optionals = [];
     features = {};
   };
+
+  bashDrv = (expandBinary "shell" bash) // {
+    version = "5.3.20";
+    optionals = [];
+    features = {};
+  };
+
+  coreutilsDrv = (expandBinary "build" coreutils) // {
+    version = "9.12.0";
+    optionals = [];
+    features = {};
+  };
   
   expandLibrary = pkg: {
     drvPath = pkg.drvPath;
@@ -48,6 +62,8 @@ let
     executables = {
       nix = nixDrv;
       gcc = gccDrv;
+      bash = bashDrv;
+      coreutils = coreutilsDrv;
     };
 
     libraries = {};
