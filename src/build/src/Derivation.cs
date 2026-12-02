@@ -1,17 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Cimplicity;
-
-public struct ObjectWrapper
-{
-    public string name;
-    public Derivation drv;
-
-    public readonly string Placeholder()
-    {
-        return "ooo";
-    }
-}
+namespace Cimplicity.Build;
 
 public struct Derivation
 {

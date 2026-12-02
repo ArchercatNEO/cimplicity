@@ -1,8 +1,9 @@
 {
   self,
   buildDotnetModule,
-  dotnetCorePackages
-}: buildDotnetModule {
+  dotnetCorePackages,
+}:
+buildDotnetModule {
   pname = "cold-storage";
   version = "0.1";
 

@@ -20,7 +20,6 @@ public class StructuredOutputs
 public class Configuration
 {
     const string NIX_STORE = "/nix/store/";
-    const int HASH_LENGTH = 27;
 
     public required string Name { get; set; }
     public string? Description { get; set; }
@@ -34,14 +33,22 @@ public class Configuration
     {
         if (dependency == "src")
         {
-            return Src.Substring(NIX_STORE.Length, HASH_LENGTH);
+            return HashSubstring(Src);
         }
 
         foreach (var (name, library) in Dependencies.Libraries)
         {
             if (name == dependency)
             {
-                return library.DrvPath.Substring(NIX_STORE.Length, HASH_LENGTH);
+                return library.DrvPath.Substring(NIX_STORE.Length);
+            }
+        }
+
+        foreach (var (name, dynamicIn) in Dependencies.Dynamic)
+        {
+            if (name == dependency)
+            {
+                return dynamicIn.DrvPath.Substring(NIX_STORE.Length);
             }
         }
 
@@ -49,11 +56,22 @@ public class Configuration
         {
             if (name == dependency)
             {
-                return executable.DrvPath.Substring(NIX_STORE.Length, HASH_LENGTH);
+                return executable.DrvPath.Substring(NIX_STORE.Length);
             }
         }
 
         return null;
+    }
+
+    private string HashSubstring(string path)
+    {
+        int pathLength = 0;
+        while (path[NIX_STORE.Length + pathLength] != '/')
+        {
+            pathLength += 1;
+        }
+
+        return path.Substring(NIX_STORE.Length, pathLength);
     }
 }
 
@@ -62,6 +80,7 @@ public class Dependencies
     public required Dictionary<string, ExecutableDependency> Executables { get; set; }
     public required Dictionary<string, LibraryDependency> Libraries { get; set; }
     public required Dictionary<string, LocalDependency> Local { get; set; }
+    public required Dictionary<string, DynamicDependency> Dynamic { get; set; }
 }
 
 public class LocalDependency
@@ -69,6 +88,11 @@ public class LocalDependency
     public required string Version { get; set; }
     public required List<string> Optionals { get; set; }
     public required Dictionary<string, List<string>> Features { get; set; }
+}
+
+public class DynamicDependency : LocalDependency
+{
+    public required string DrvPath { get; set; }
 }
 
 public class ResolvedDependency
