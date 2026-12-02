@@ -3,14 +3,17 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    treefmt-nix.url = "github:numtide/treefmt-nix";
   };
 
-  outputs = { self, nixpkgs }: let
+  outputs = { self, nixpkgs, treefmt-nix }: let
     system = "x86_64-linux";
-    
+
     pkgs = import nixpkgs {
       inherit system;
     };
+
+    treefmt = treefmt-nix.lib.lib.evalModule pkgs "${self}/treefmt.nix";
 
     dotnet = pkgs.dotnetCorePackages.combinePackages [
       pkgs.dotnetCorePackages.dotnet_10.sdk
@@ -74,6 +77,8 @@
     };
   in {
     inherit lib;
+
+    formatter.${system} = treefmt.config.build.wrapper;
 
     packages."${system}" = packages;
 
