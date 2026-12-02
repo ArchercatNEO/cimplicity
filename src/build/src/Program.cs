@@ -1,10 +1,21 @@
-﻿using System.Text.Json;
-
+﻿using System.Diagnostics;
+using System.Text.Json;
 using Cimplicity.Build;
 using Cimplicity.Types;
 
 // Stage 1: read env vars.
 // TODO: add exception handling
+
+Hasher hasher = new();
+
+string expectedCaHash = "/0c6rn30q4frawknapgwq386zq358m8r6msvywcvc89n6m5p2dgbz";
+string experimentalCaHash = hasher.PlaceholderContentAddressed("/nix/store/g1w7hy3qg1w7hy3qg1w7hy3qg1w7hy3q-foo.drv", "out");
+Debug.Assert(expectedCaHash == experimentalCaHash);
+
+string expectedDynHash = "/0gn6agqxjyyalf0dpihgyf49xq5hqxgw100f0wydnj6yqrhqsb3w";
+string expCaHash = hasher.PlaceholderContentAddressed("/nix/store/g1w7hy3qg1w7hy3qg1w7hy3qg1w7hy3q-foo.drv.drv", "out");
+string expDynHash = hasher.PlaceholderDynamic("/nix/store/g1w7hy3qg1w7hy3qg1w7hy3qg1w7hy3q-foo.drv.drv", "out", "out");
+Debug.Assert(expectedDynHash == expDynHash);
 
 JsonSerializerOptions deserializeOptions = new()
 {

@@ -299,6 +299,14 @@ public class DerivationBuilderNix : IDerivationBuilder
         _srcPath = configuration.Src;
         _outPath = attrs.Outputs.Out;
 
+        foreach (string feature in configuration.Features)
+        {
+            string uppercase = feature.ToUpper();
+            string macro = $"FEATURE_{uppercase}";
+            _ccArgs.Add("-D");
+            _ccArgs.Add(macro);
+        }
+
         string? srcHash = configuration.DependencyHash("src");
         Debug.Assert(srcHash != null);
         _objInputSrcs.Add(srcHash);
@@ -358,6 +366,54 @@ public class DerivationBuilderNix : IDerivationBuilder
             _linkArgs.Add($"-L{dependency.LibPath}");
             _linkArgs.Add($"-l{name}");
         }
+
+        foreach (var (name, dep) in configuration.Dependencies.Dynamic)
+        {
+            string? dynamicDrvHash = configuration.DependencyHash(name);
+            Debug.Assert(dynamicDrvHash != null);
+
+            Output includeOutput = new()
+            {
+                dynamicOutputs = new(),
+                outputs = ["dev"]
+            };
+
+            Output includeDynamicOutput = new()
+            {
+                dynamicOutputs = new()
+                {
+                    { "out", includeOutput}
+                },
+                outputs = []
+            };
+            
+            Output outOutput = new()
+            {
+                dynamicOutputs = new(),
+                outputs = ["out"]
+            };
+
+            Output outDynamicOutput = new()
+            {
+                dynamicOutputs = new()
+                {
+                    { "out", outOutput}
+                },
+                outputs = []
+            };
+
+            _objInputDrvs.Add(dynamicDrvHash, includeDynamicOutput);
+            _linkInputDrvs.Add(dynamicDrvHash, outDynamicOutput);
+            
+            string caPlaceholder = _hasher.PlaceholderContentAddressed(dep.DrvPath, "out");
+            string dynamicDevPlaceholder = _hasher.PlaceholderDynamic(dep.DrvPath, "out", "dev");
+            string dynamicOutPlaceholder = _hasher.PlaceholderDynamic(dep.DrvPath, "out", "out");
+            
+            _ccArgs.Add($"-I");
+            _ccArgs.Add($"{dynamicDevPlaceholder}/include");
+            _linkArgs.Add($"-L{dynamicOutPlaceholder}/lib");
+            _linkArgs.Add($"-l{name}");
+        }
     }
 
     public void SetTargetType(TargetType targetType)
@@ -415,7 +471,7 @@ public class DerivationBuilderNix : IDerivationBuilder
 
         Process nixRpc = new Process();
         nixRpc.StartInfo.FileName = _nixPath;
-        nixRpc.StartInfo.Arguments = $"--extra-experimental-features nix-command --extra-experimental-features ca-derivations derivation add";
+        nixRpc.StartInfo.Arguments = $"--extra-experimental-features nix-command --extra-experimental-features ca-derivations --extra-experimental-features dynamic-derivations derivation add";
         nixRpc.StartInfo.RedirectStandardInput = true;
         nixRpc.StartInfo.RedirectStandardOutput = true;
 
@@ -487,7 +543,7 @@ public class DerivationBuilderNix : IDerivationBuilder
 
         Process nixRpc = new Process();
         nixRpc.StartInfo.FileName = _nixPath;
-        nixRpc.StartInfo.Arguments = $"--extra-experimental-features nix-command --extra-experimental-features ca-derivations derivation add";
+        nixRpc.StartInfo.Arguments = $"--extra-experimental-features nix-command --extra-experimental-features ca-derivations --extra-experimental-features dynamic-derivations derivation add";
         nixRpc.StartInfo.RedirectStandardInput = true;
         nixRpc.StartInfo.RedirectStandardOutput = true;
 

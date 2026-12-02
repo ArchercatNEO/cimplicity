@@ -44,6 +44,14 @@ public class Configuration
             }
         }
 
+        foreach (var (name, dynamicIn) in Dependencies.Dynamic)
+        {
+            if (name == dependency)
+            {
+                return dynamicIn.DrvPath.Substring(NIX_STORE.Length);
+            }
+        }
+
         foreach (var (name, executable) in Dependencies.Executables)
         {
             if (name == dependency)
@@ -72,6 +80,7 @@ public class Dependencies
     public required Dictionary<string, ExecutableDependency> Executables { get; set; }
     public required Dictionary<string, LibraryDependency> Libraries { get; set; }
     public required Dictionary<string, LocalDependency> Local { get; set; }
+    public required Dictionary<string, DynamicDependency> Dynamic { get; set; }
 }
 
 public class LocalDependency
@@ -79,6 +88,11 @@ public class LocalDependency
     public required string Version { get; set; }
     public required List<string> Optionals { get; set; }
     public required Dictionary<string, List<string>> Features { get; set; }
+}
+
+public class DynamicDependency : LocalDependency
+{
+    public required string DrvPath { get; set; }
 }
 
 public class ResolvedDependency

@@ -51,6 +51,7 @@
 
       mkPackages = import "${self}/src/nix/mkPackages.nix" {
         inherit cimplicity;
+        inherit (pkgs) symlinkJoin;
       };
     };
 
