@@ -1,5 +1,17 @@
 {
   "nodes": {
+    "cold-storage": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-qfQTuea0m+7oAIy5ZqMHNT0ZKdUiPaSZs2XBuBQlNYY=",
+        "type": "file",
+        "url": "http://localhost:8080/packages/c"
+      },
+      "original": {
+        "type": "file",
+        "url": "http://localhost:8080/packages/c"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1795911899,
@@ -34,6 +46,7 @@
     },
     "root": {
       "inputs": {
+        "cold-storage": "cold-storage",
         "nixpkgs": "nixpkgs",
         "treefmt-nix": "treefmt-nix"
       }

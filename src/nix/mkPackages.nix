@@ -36,7 +36,9 @@ let
       newConf = configuration // {
         dependencies = configuration.dependencies // {
           local = { };
-          dynamic = configuration.dependencies.local |> builtins.mapAttrs mapDependendency;
+          dynamic =
+            configuration.dependencies.dynamic
+            // (configuration.dependencies.local |> builtins.mapAttrs mapDependendency);
         };
       };
 

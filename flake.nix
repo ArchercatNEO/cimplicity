@@ -4,6 +4,11 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     treefmt-nix.url = "github:numtide/treefmt-nix";
+
+    cold-storage = {
+      flake = false;
+      url = "http://localhost:8080/packages/c";
+    };
   };
 
   outputs =
@@ -11,6 +16,7 @@
       self,
       nixpkgs,
       treefmt-nix,
+      cold-storage,
     }:
     let
       system = "x86_64-linux";
@@ -54,6 +60,11 @@
 
         importProjects = self.lib.importProjectsWith self.lib.findDependency;
 
+        monolith = import "${self}/src/nix/monolith.nix" {
+          inherit pkgs cimplicity;
+          capsules = pkgs.lib.importJSON cold-storage;
+        };
+
         mkAttrs = import "${self}/src/nix/mkAttrs.nix" {
           inherit (pkgs.writers) writeJSON;
         };
@@ -64,7 +75,7 @@
         };
       };
 
-      configurations = lib.importProjects [
+      configurations = lib.monolith [
         "${self}/tests/dav4d"
         "${self}/tests/ffmgreg"
         "${self}/tests/z264"
