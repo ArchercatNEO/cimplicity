@@ -1,8 +1,9 @@
 {
   self,
   buildDotnetModule,
-  dotnetCorePackages
-}: buildDotnetModule {
+  dotnetCorePackages,
+}:
+buildDotnetModule {
   pname = "cimplicity";
   version = "0.1";
 
