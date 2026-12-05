@@ -4,7 +4,7 @@ using System.Text;
 using Cimplicity.Types;
 using Microsoft.Data.Sqlite;
 
-namespace ColdStorage;
+namespace Cimplicity.Server;
 
 public class AuthorCommands
 {
@@ -20,11 +20,8 @@ public class AuthorCommands
         insertCommand = connection.CreateCommand();
         insertCommand.CommandText = """
             INSERT INTO Authors
-            VALUES(NULL, $username, $passwordHash, $passwordSalt);
-
-            SELECT UserID
-            FROM Authors
-            WHERE Authors.Username = $username;
+            VALUES(NULL, $username, $passwordHash, $passwordSalt)
+            RETURNING UserID;
         """;
 
         insertUsername = insertCommand.CreateParameter();
@@ -41,7 +38,7 @@ public class AuthorCommands
 
         selectCommand = connection.CreateCommand();
         selectCommand.CommandText = """
-            SELECT PasswordHash, PasswordSalt
+            SELECT UserID, PasswordHash, PasswordSalt
             FROM Authors
             WHERE Username = $username;
         """;
@@ -61,6 +58,33 @@ public class AuthorCommands
     {
         insertCommand.Transaction = null;
         selectCommand.Transaction = null;
+    }
+
+    public struct User
+    {
+        public int userId;
+        public string passwordHash;
+        public string passwordSalt;
+    }
+
+    public User? GetUser(string username)
+    {
+        selectUsername.Value = username;
+
+        SqliteDataReader reader = selectCommand.ExecuteReader();
+        if (!reader.Read())
+        {
+            reader.Close();
+            return null;
+        }
+
+        User user;
+        user.userId = reader.GetInt32(0);
+        user.passwordHash = reader.GetString(1);
+        user.passwordSalt = reader.GetString(2);
+        reader.Close();
+
+        return user;
     }
 
     public int Insert(string username, string password)
@@ -102,34 +126,12 @@ public class AuthorCommands
         return userId;
     }
 
-    public Error Login(string username, string password, out bool success)
+    public bool CompareHash(string plaintextPassword, string passwordHash, string passwordSalt)
     {
-        Debug.Assert(username != null);
-        Debug.Assert(password != null);
-
-        selectUsername.Value = username;
-
-        SqliteDataReader reader = selectCommand.ExecuteReader();
-        if (!reader.Read())
-        {
-            success = false;
-            return Error.NoSuchUser;
-        }
-
-        string expectedHash = reader.GetString(0);
-        string passwordSalt = reader.GetString(1);
-
-        byte[] passwordBytes = Encoding.ASCII.GetBytes(password + passwordSalt);
+        byte[] passwordBytes = Encoding.ASCII.GetBytes(plaintextPassword + passwordSalt);
         byte[] hashBytes = SHA256.HashData(passwordBytes);
         string hashString = Convert.ToBase64String(hashBytes);
-
-        success = expectedHash == hashString;
-        return Error.Ok;
-    }
-
-    public Error GetId(string username)
-    {
-        return Error.Ok;
+        return hashString == passwordHash;
     }
 }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -24,12 +25,22 @@ public class Repository : IRepository
         _client.BaseAddress = new Uri("http://localhost:8080/");
     }
 
-    public string? Register(string username, string password)
+    public string Register(string username, string password)
+    {
+        return Auth("/auth/register", username, password);
+    }
+
+    public string Login(string username, string password)
+    {
+        return Auth("/auth/login", username, password);
+    }
+
+    private string Auth(string endpoint, string username, string password)
     {
         // TODO: assert username doesn't contain colons
         HttpRequestMessage request = new HttpRequestMessage()
         {
-            RequestUri = new Uri("auth", UriKind.Relative),
+            RequestUri = new Uri(endpoint, UriKind.Relative),
             Method = HttpMethod.Post
         };
 
@@ -37,7 +48,6 @@ public class Repository : IRepository
         byte[] utf8 = Encoding.UTF8.GetBytes(plaintext);
         string base64 = Convert.ToBase64String(utf8);
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", base64);
-        Console.WriteLine($"Expect: {base64}");
 
         HttpResponseMessage response;
         try
@@ -46,13 +56,20 @@ public class Repository : IRepository
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"ERROR: {e.Message}");
-            return null;
+            throw new CimplicityBrowserException(e);
         }
 
+        if (!response.IsSuccessStatusCode)
+        {
+            Stream errorStream = response.Content.ReadAsStream();
+            byte[] errorBytes = new byte[errorStream.Length];
+            errorStream.ReadExactly(errorBytes, 0, (int)errorStream.Length);
+            string errorDescription = Encoding.UTF8.GetString(errorBytes);
+            throw new CimplicityBrowserException(errorDescription);
+        }
 
-        Uri endpoint = new Uri("http://localhost:8080/");
-        CookieCollection cookies = _cookies.GetCookies(endpoint);
+        Uri cookieUrl = new Uri("http://localhost:8080/");
+        CookieCollection cookies = _cookies.GetCookies(cookieUrl);
 
         string? sessionToken = null;
         foreach (Cookie cookie in cookies)
@@ -63,19 +80,16 @@ public class Repository : IRepository
             }
         }
 
+        Debug.Assert(sessionToken != null);
+
         return sessionToken;
-    }
-
-    public void Login(string username, string password)
-    {
-
     }
 
     public Dictionary<string, Package>? GetPackages()
     {
         HttpRequestMessage request = new()
         {
-            RequestUri = new Uri("packages/c", UriKind.Relative),
+            RequestUri = new Uri("/packages/c", UriKind.Relative),
             Method = HttpMethod.Get
         };
 
@@ -118,7 +132,7 @@ public class Repository : IRepository
 
         HttpRequestMessage request = new();
         request.Method = HttpMethod.Post;
-        request.RequestUri = new Uri("publish/package", UriKind.Relative);
+        request.RequestUri = new Uri("/publish/package", UriKind.Relative);
         request.Content = new StringContent(content, Encoding.UTF8, "application/json");
 
         _client.Send(request);
@@ -135,7 +149,7 @@ public class Repository : IRepository
 
         HttpRequestMessage request = new();
         request.Method = HttpMethod.Post;
-        request.RequestUri = new Uri("publish/version", UriKind.Relative);
+        request.RequestUri = new Uri("/publish/version", UriKind.Relative);
         request.Content = new StringContent(content, Encoding.UTF8, "application/json");
 
         _client.Send(request);

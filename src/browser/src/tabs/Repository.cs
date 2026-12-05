@@ -1,3 +1,4 @@
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
@@ -7,8 +8,10 @@ namespace Cimplicity.Browser.Tabs;
 
 public class RepositoryTab
 {
+    private TextBox _usernameInput;
+    private TextBox _passwordInput;
+    private TextBlock _authResult;
     private StackPanel _view;
-    private string? _sessionToken;
 
     public RepositoryTab(Repository repository)
     {
@@ -17,7 +20,7 @@ public class RepositoryTab
             Text = "Username: "
         };
 
-        var usernameInput = new TextBox();
+        _usernameInput = new TextBox();
 
         var username = new StackPanel()
         {
@@ -25,14 +28,14 @@ public class RepositoryTab
         };
 
         username.Children.Add(usernameLabel);
-        username.Children.Add(usernameInput);
+        username.Children.Add(_usernameInput);
 
         var passwordLabel = new TextBlock()
         {
             Text = "Password: "
         };
 
-        var passwordInput = new TextBox();
+        _passwordInput = new TextBox();
 
         var password = new StackPanel()
         {
@@ -40,38 +43,77 @@ public class RepositoryTab
         };
 
         password.Children.Add(passwordLabel);
-        password.Children.Add(passwordInput);
+        password.Children.Add(_passwordInput);
 
+        _authResult = new TextBlock()
+        {
+            Text = ""
+        };
 
-        var submit = new Button()
+        var register = new Button()
         {
             Content = "Register"
         };
 
-        submit.Click += (_, _) =>
+        register.Click += (_, _) => MakeRequest(repository.Register);
+
+        var login = new Button()
         {
-            // TODO: display a warning that these fields are required.
-            if (usernameInput.Text == null)
-            {
-                return;
-            }
-
-            if (passwordInput.Text == null)
-            {
-                return;
-            }
-
-            _sessionToken = repository.Register(usernameInput.Text, passwordInput.Text);
+            Content = "Login"
         };
+
+        login.Click += (_, _) => MakeRequest(repository.Login);
 
         _view = new StackPanel();
         _view.Children.Add(username);
         _view.Children.Add(password);
-        _view.Children.Add(submit);
+        _view.Children.Add(register);
+        _view.Children.Add(login);
+        _view.Children.Add(_authResult);
     }
 
     public Control View()
     {
         return _view;
+    }
+
+    private void MakeRequest(Func<string, string, string> request)
+    {
+        bool missingFields = false;
+        StringBuilder errorBuilder = new();
+
+        if (_usernameInput.Text == null || _usernameInput.Text == string.Empty)
+        {
+            errorBuilder.Append("ERROR: Username required\n");
+            missingFields = true;
+        }
+
+        if (_passwordInput.Text == null || _passwordInput.Text == string.Empty)
+        {
+            errorBuilder.Append("ERROR: Password required\n");
+            missingFields = true;
+        }
+
+        if (missingFields)
+        {
+            _authResult.Text = errorBuilder.ToString();
+            _authResult.Foreground = Brushes.Red;
+            return;
+        }
+
+        string sessionToken;
+        try
+        {
+            sessionToken = request(_usernameInput.Text!, _passwordInput.Text!);
+        }
+        catch (CimplicityBrowserException e)
+        {
+            _authResult.Text = e.ErrorDescription;
+            _authResult.Foreground = Brushes.Red;
+            return;
+        }
+
+        _authResult.Text = sessionToken;
+        _authResult.Foreground = Brushes.Black;
     }
 }

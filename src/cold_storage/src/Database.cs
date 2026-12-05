@@ -1,10 +1,11 @@
 using System.Diagnostics;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Cimplicity.Types;
 using Microsoft.Data.Sqlite;
 
-namespace ColdStorage;
+namespace Cimplicity.Server;
 
 public struct Session
 {
@@ -181,8 +182,14 @@ public class Database : IDisposable, IRepository
         return packages;
     }
 
-    public string? Register(string username, string password)
+    public string Register(string username, string password)
     {
+        AuthorCommands.User? user = _authors.GetUser(username);
+        if (user != null)
+        {
+            throw new ColdStorageException(HttpStatusCode.BadRequest, "User already exists.");
+        }
+
         int userId = _authors.Insert(username, password);
 
         byte[] noise = new byte[16];
@@ -202,10 +209,56 @@ public class Database : IDisposable, IRepository
         return sessionToken;
     }
 
-    public void Login(string username, string password)
+    public string Login(string username, string password)
     {
-        bool success;
-        _authors.Login(username, password, out success);
+        AuthorCommands.User? maybeUser = _authors.GetUser(username);
+        if (maybeUser == null)
+        {
+            throw new ColdStorageException(HttpStatusCode.NotFound, "User does not exist.");
+        }
+
+        AuthorCommands.User user = maybeUser.Value;
+        bool passwordMatch = _authors.CompareHash(password, user.passwordHash, user.passwordSalt);
+        if (!passwordMatch)
+        {
+            // TODO: better HTTP error code?
+            throw new ColdStorageException(HttpStatusCode.BadRequest, "Incorrect password.");
+        }
+
+        string? maybeSessionToken = null;
+        foreach (var (sessionToken, session) in _activeSessions)
+        {
+            if (session.userId == user.userId)
+            {
+                maybeSessionToken = sessionToken;
+                break;
+            }
+        }
+
+        if (maybeSessionToken != null)
+        {
+            Session activeSession = _activeSessions[maybeSessionToken];
+            activeSession.lastAccess = DateTime.UtcNow;
+            _activeSessions[maybeSessionToken] = activeSession;
+
+            return maybeSessionToken;
+        }
+
+        byte[] noise = new byte[16];
+        Random.Shared.NextBytes(noise);
+        byte[] hashedNoise = SHA256.HashData(noise);
+        string newSessionToken = Convert.ToBase64String(hashedNoise);
+
+        Session newSession = new Session()
+        {
+            userId = user.userId,
+            username = username,
+            lastAccess = DateTime.UtcNow
+        };
+
+        _activeSessions.Add(newSessionToken, newSession);
+
+        return newSessionToken;
     }
 
     public void PublishPackage(string token, PackagePublish package)

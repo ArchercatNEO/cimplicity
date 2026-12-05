@@ -1,10 +1,11 @@
 using System.Diagnostics;
+using System.Net;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Cimplicity.Types;
 
-using ColdStorage;
+using Cimplicity.Server;
 
 string? databasePath = null;
 bool rebuild = false;
@@ -57,66 +58,63 @@ builder.Services.AddSingleton<Database>(database);
 
 var app = builder.Build();
 
-app.MapGet("/packages/c", (HttpContext context, Database db) =>
+app.MapGet("/packages/c", async (HttpContext context, Database db) =>
 {
-    Dictionary<string, Package>? packages = db.GetPackages();
-    if (packages == null)
+    Dictionary<string, Package> packages;
+    try
     {
-        Console.Error.WriteLine("ERROR: Failed to query packages.");
-        return Results.StatusCode(400);
+        packages = db.GetPackages();
+    }
+    catch (ColdStorageException e)
+    {
+        context.Response.StatusCode = (int)e.ErrorCode;
+        context.Response.ContentType = "text/plain";
+        await context.Response.WriteAsync(e.ErrorDescription);
+        return;
     }
 
-    string content = JsonSerializer.Serialize(packages, serializeOptions);
-    return Results.Json(packages, serializeOptions, "application/json", 200);
+    context.Response.StatusCode = (int)HttpStatusCode.OK;
+    context.Response.ContentType = "application/json";
+    await context.Response.WriteAsJsonAsync(packages, serializeOptions);
 });
 
-app.MapPost("/auth", (HttpContext context, Database db) =>
+app.MapPost("/auth/register", async (HttpContext context, Database db) =>
 {
-    string? header = context.Request.Headers.Authorization;
-    if (header == null)
+    string sessionToken;
+    try
     {
-        Console.Error.WriteLine("ERROR: Missing HTTP authentication headers.");
-        context.Response.StatusCode = 400;
+        var (username, password) = Utils.ExtractHeader(context.Request.Headers.Authorization);
+        sessionToken = database.Register(username, password);
+    }
+    catch (ColdStorageException e)
+    {
+        context.Response.StatusCode = (int)e.ErrorCode;
+        context.Response.ContentType = "text/plain";
+        await context.Response.WriteAsync(e.ErrorDescription);
         return;
     }
 
-    string[] sections = header.Split(' ');
-    if (sections[0] != "Basic")
+    context.Response.StatusCode = (int)HttpStatusCode.OK;
+    context.Response.Cookies.Append("SessionToken", sessionToken);
+});
+
+app.MapPost("/auth/login", async (HttpContext context, Database db) =>
+{
+    string sessionToken;
+    try
     {
-        Console.Error.WriteLine("ERROR: HTTP authentication only supports Basic.");
-        context.Response.StatusCode = 400;
+        var (username, password) = Utils.ExtractHeader(context.Request.Headers.Authorization);
+        sessionToken = database.Login(username, password);
+    }
+    catch (ColdStorageException e)
+    {
+        context.Response.StatusCode = (int)e.ErrorCode;
+        context.Response.ContentType = "text/plain";
+        await context.Response.WriteAsync(e.ErrorDescription);
         return;
     }
 
-    string base64 = sections[1];
-    byte[] utf8 = Convert.FromBase64String(base64);
-    string plaintext = Encoding.UTF8.GetString(utf8);
-
-    int index = -1;
-    for (int i = 0; i < plaintext.Length; i++)
-    {
-        if (plaintext[i] == ':')
-        {
-            index = i;
-            break;
-        }
-    }
-
-    if (index == -1)
-    {
-        Console.Error.WriteLine("ERROR: HTTP authentication header formatted wrong.");
-        context.Response.StatusCode = 400;
-        return;
-    }
-
-
-    string username = plaintext.Substring(0, index);
-    string password = plaintext.Substring(index);
-
-    string? sessionToken = database.Register(username, password);
-    Debug.Assert(sessionToken != null);
-
-    context.Response.StatusCode = 200;
+    context.Response.StatusCode = (int)HttpStatusCode.OK;
     context.Response.Cookies.Append("SessionToken", sessionToken);
 });
 

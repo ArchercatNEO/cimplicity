@@ -267,10 +267,10 @@ public class DerivationBuilderNix : IDerivationBuilder
         _objOutputs = new();
         _objOutputs.Add("out", new ContentAddressedFloating("nar", "sha256"));
 
-        _objInputSrcs = new();        
+        _objInputSrcs = new();
 
         _objInputDrvs = new();
-        
+
         _outPlaceholder = _hasher.PlaceholderStandard("out");
         _devPlaceholder = _hasher.PlaceholderStandard("dev");
 
@@ -386,7 +386,7 @@ public class DerivationBuilderNix : IDerivationBuilder
                 },
                 outputs = []
             };
-            
+
             Output outOutput = new()
             {
                 dynamicOutputs = new(),
@@ -404,11 +404,11 @@ public class DerivationBuilderNix : IDerivationBuilder
 
             _objInputDrvs.Add(dynamicDrvHash, includeDynamicOutput);
             _linkInputDrvs.Add(dynamicDrvHash, outDynamicOutput);
-            
+
             string caPlaceholder = _hasher.PlaceholderContentAddressed(dep.DrvPath, "out");
             string dynamicDevPlaceholder = _hasher.PlaceholderDynamic(dep.DrvPath, "out", "dev");
             string dynamicOutPlaceholder = _hasher.PlaceholderDynamic(dep.DrvPath, "out", "out");
-            
+
             _ccArgs.Add($"-I");
             _ccArgs.Add($"{dynamicDevPlaceholder}/include");
             _linkArgs.Add($"-L{dynamicOutPlaceholder}/lib");

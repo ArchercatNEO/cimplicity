@@ -155,7 +155,7 @@ public class ProjectsTab
                         {
                             foundGit = true;
                             break;
-                        }   
+                        }
                     }
 
                     if (!foundGit)
@@ -163,7 +163,7 @@ public class ProjectsTab
                         root = Directory.GetParent(root).FullName;
                     }
                 }
-                
+
                 string head = root + "/.git/ORIG_HEAD";
                 string hash = File.ReadAllText(head).Trim();
 
@@ -185,10 +185,10 @@ public class ProjectsTab
                 nix.StartInfo.FileName = "nix";
                 nix.StartInfo.Arguments = $"run .#{name}";
                 nix.StartInfo.RedirectStandardOutput = true;
-                
+
                 nix.Start();
                 nix.WaitForExit();
-                
+
                 _packageLog.Text = nix.StandardOutput.ReadToEnd();
             });
 
