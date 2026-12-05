@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -15,7 +16,8 @@ public class ProjectsTab
     private string? _expanded;
     private Rectangle _nullPackage;
     private StackPanel _projects;
-    private Border _packageBorder;
+    private Border _packageDetails;
+    private TextBlock _packageLog;
     private DockPanel _view;
 
     public ProjectsTab(Repository repository)
@@ -53,15 +55,30 @@ public class ProjectsTab
             Child = projectReload,
         };
 
-        _packageBorder = new Border()
+        _packageDetails = new Border()
         {
             BorderThickness = new Thickness(5),
             Child = _nullPackage
         };
 
+        _packageLog = new TextBlock()
+        {
+            Text = "Nix built"
+        };
+
+        Border packageLogBorder = new Border()
+        {
+            BorderThickness = new Thickness(5),
+            Child = _packageLog
+        };
+
+        StackPanel packageSection = new StackPanel();
+        packageSection.Children.Add(_packageDetails);
+        packageSection.Children.Add(packageLogBorder);
+
         _view = new DockPanel();
         _view.Children.Add(projecrReloadPanel);
-        _view.Children.Add(_packageBorder);
+        _view.Children.Add(packageSection);
     }
 
     public Control View()
@@ -93,7 +110,7 @@ public class ProjectsTab
         }
 
         _expanded = null;
-        _packageBorder.Child = _nullPackage;
+        _packageDetails.Child = _nullPackage;
         _projects.Children.Clear();
         foreach (var (name, package) in attrs.Packages)
         {
@@ -162,6 +179,17 @@ public class ProjectsTab
                 };
 
                 _repository.PublishPackage("", publish);
+            }, (_, _) =>
+            {
+                Process nix = new Process();
+                nix.StartInfo.FileName = "nix";
+                nix.StartInfo.Arguments = $"run .#{name}";
+                nix.StartInfo.RedirectStandardOutput = true;
+                
+                nix.Start();
+                nix.WaitForExit();
+                
+                _packageLog.Text = nix.StandardOutput.ReadToEnd();
             });
 
             var sidebar = MakeExpandButton(name, package, (sender, args) =>
@@ -169,12 +197,12 @@ public class ProjectsTab
                 if (_expanded == name)
                 {
                     _expanded = null;
-                    _packageBorder.Child = _nullPackage;
+                    _packageDetails.Child = _nullPackage;
                 }
                 else
                 {
                     _expanded = name;
-                    _packageBorder.Child = view;
+                    _packageDetails.Child = view;
                 }
             });
 
@@ -195,7 +223,7 @@ public class ProjectsTab
         return button;
     }
 
-    private static Control MakeExpandedView(string name, Configuration package, EventHandler<RoutedEventArgs> callback)
+    private static Control MakeExpandedView(string name, Configuration package, EventHandler<RoutedEventArgs> callback, EventHandler<RoutedEventArgs> nixRun)
     {
         var content = new StackPanel();
 
@@ -217,8 +245,16 @@ public class ProjectsTab
 
         headerPublish.Click += callback;
 
+        var headerNixBuild = new Button()
+        {
+            Content = "Nix Run"
+        };
+
+        headerNixBuild.Click += nixRun;
+
         header.Children.Add(headerTitle);
         header.Children.Add(headerPublish);
+        header.Children.Add(headerNixBuild);
 
         var featureHeader = new TextBlock()
         {
