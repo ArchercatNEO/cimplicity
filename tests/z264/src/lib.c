@@ -3,9 +3,21 @@
 #include <stdio.h>
 
 void z264_encode() {
-    printf("Encoding into the complex plane.\n");
+#ifdef FEATURE_X86_ASM
+    printf("Encoding into the Complex Plane with X86 intrinsics.\n");
+#elif FEATURE_ARM64_ASM
+    printf("Encoding into the Complex Plane with ARM64 intrinsics.\n");
+#else
+    printf("Encoding into the Complex Plane the slow software way.\n");
+#endif
 }
 
 void z264_decode() {
-    printf("Decoding from the complex plane.\n");
+#ifdef FEATURE_X86_ASM
+    printf("Decoding from the Complex Plane with X86 intrinsics.\n");
+#elif FEATURE_ARM64_ASM
+    printf("Decoding from the Complex Plane with ARM64 intrinsics.\n");
+#else
+    printf("Decoding from the Complex Plane the slow software way.\n");
+#endif
 }

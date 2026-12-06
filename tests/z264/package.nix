@@ -6,5 +6,6 @@
 
   features = [
     "x86_asm"
+    "arm64_asm"
   ];
 }

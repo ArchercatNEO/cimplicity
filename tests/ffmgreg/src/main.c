@@ -1,7 +1,12 @@
 #include <stdio.h>
 
+#ifdef FEATURE_DAV4D
 #include <dav4d/dav4d.h>
+#endif
+
+#ifdef FEATURE_Z264
 #include <z264/z264.h>
+#endif
 
 #include "codecs/av1.h"
 #include "codecs/h264.h"
