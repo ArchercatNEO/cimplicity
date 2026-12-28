@@ -21,17 +21,15 @@ public class Dependency
     public required Dictionary<string, List<string>> Features;
 }
 
-public class PackagePublish : PackageVersionPublish
+public class PackageMetadata
 {
-    public required string Url;
-    public required string Description;
-}
-
-public class PackageVersionPublish
-{
-    public required string Name;
-    public required string Version;
-    public required string Hash;
-    public required List<string> Features;
-    public required List<Dependency> Dependencies;
+    public required string Name { get; set; }
+    public required string Repository { get; set; }
+    public string? Summary { get; set; }
+    public string? Readme { get; set; }
+    public required string Version { get; set; }
+    public required string Revision { get; set; }
+    public required string Hash { get; set; }
+    public required List<string> Features { get; set; }
+    public required List<Dependency> Dependencies { get; set; }
 }

@@ -13,8 +13,20 @@ public enum Error
     MissingDependency,
 }
 
-public class ColdStorageException(HttpStatusCode errorCode, string errorDescription) : Exception
+public class ColdStorageException : Exception
 {
-    public HttpStatusCode ErrorCode { get; set; } = errorCode;
-    public string ErrorDescription { get; set; } = errorDescription;
+    public HttpStatusCode ErrorCode { get; set; }
+    public string ErrorDescription { get; set; }
+
+    public ColdStorageException(HttpStatusCode errorCode, string errorDescription)
+    {
+        ErrorCode = errorCode;
+        ErrorDescription = errorDescription;
+    }
+
+    public ColdStorageException(HttpStatusCode errorCode, string errorDescription, Exception inner) : base(errorDescription, inner)
+    {
+        ErrorCode = errorCode;
+        ErrorDescription = errorDescription;
+    }
 }

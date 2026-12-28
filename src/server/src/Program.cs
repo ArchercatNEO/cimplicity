@@ -118,7 +118,7 @@ app.MapPost("/auth/login", async (HttpContext context, Database db) =>
     context.Response.Cookies.Append("SessionToken", sessionToken);
 });
 
-app.MapPost("/publish/package", async (HttpContext context, Database db) =>
+app.MapPost("/publish", async (HttpContext context, Database db) =>
 {
     bool loggedIn = context.Request.Cookies.TryGetValue("SessionToken", out string? token);
     if (token == null)
@@ -127,7 +127,7 @@ app.MapPost("/publish/package", async (HttpContext context, Database db) =>
         return;
     }
 
-    PackagePublish? package = await JsonSerializer.DeserializeAsync<PackagePublish>(context.Request.Body, deserializeOptions);
+    PackageMetadata? package = await JsonSerializer.DeserializeAsync<PackageMetadata>(context.Request.Body, deserializeOptions);
     if (package is null)
     {
         // Bad Request
@@ -139,7 +139,7 @@ app.MapPost("/publish/package", async (HttpContext context, Database db) =>
 
     try
     {
-        db.PublishPackage(token, package);
+        db.PublishV1(token, package);
     }
     catch (Exception e)
     {
@@ -153,40 +153,6 @@ app.MapPost("/publish/package", async (HttpContext context, Database db) =>
     db.CommitTransaction();
     context.Response.StatusCode = 200;
     return;
-});
-
-app.MapPost("/publish/version", async (HttpContext context, Database db) =>
-{
-    if (context.Request.ContentLength is null)
-    {
-        // Length Required
-        return Results.StatusCode(411);
-    }
-
-    long size = context.Request.ContentLength.Value;
-    byte[] buffer = new byte[size];
-    await context.Request.Body.ReadExactlyAsync(buffer);
-    string body = Encoding.ASCII.GetString(buffer);
-
-    PackageVersionPublish? package = JsonSerializer.Deserialize<PackageVersionPublish>(body);
-    if (package is null)
-    {
-        // Bad Request
-        return Results.StatusCode(400);
-    }
-
-    // TODO: validate session token
-    db.BeginTransaction();
-    Error result = db.PackageVersionInsert(package);
-    if (result != Error.Ok)
-    {
-        // Not Found
-        db.RollbackTransaction();
-        return Results.StatusCode(404);
-    }
-
-    db.CommitTransaction();
-    return Results.StatusCode(200);
 });
 
 app.Run("http://localhost:8080");

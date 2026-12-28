@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Cimplicity.Types;
@@ -145,13 +146,18 @@ public class PackageCommands
     private SqliteCommand selectCommand;
     private SqliteCommand _queryCommand;
     private SqliteParameter _queryPackageName;
+    private SqliteCommand _updateCommand;
+    private SqliteParameter _updatePackageId;
+    private SqliteParameter _updatePackageSummary;
+    private SqliteParameter _updatePackageRepository;
 
     public PackageCommands(SqliteConnection connection)
     {
         command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO Packages
-            VALUES(NULL, $userId, $packageName, $packageDescription, $url);
+            VALUES(NULL, $userId, $packageName, $packageDescription, $url)
+            RETURNING PackageID;
         """;
 
         userId = command.CreateParameter();
@@ -186,6 +192,25 @@ public class PackageCommands
         _queryPackageName = _queryCommand.CreateParameter();
         _queryPackageName.ParameterName = "packageName";
         _queryCommand.Parameters.Add(_queryPackageName);
+
+        _updateCommand = connection.CreateCommand();
+        _updateCommand.CommandText = """
+            UPDATE Packages
+            SET PackageDescription = $packageSummary, Url = $packageRepository
+            WHERE PackageID = $packageId; 
+        """;
+
+        _updatePackageId = _updateCommand.CreateParameter();
+        _updatePackageId.ParameterName = "packageId";
+        _updateCommand.Parameters.Add(_updatePackageId);
+
+        _updatePackageSummary = _updateCommand.CreateParameter();
+        _updatePackageSummary.ParameterName = "packageSummary";
+        _updateCommand.Parameters.Add(_updatePackageSummary);
+
+        _updatePackageRepository = _updateCommand.CreateParameter();
+        _updatePackageRepository.ParameterName = "packageRepository";
+        _updateCommand.Parameters.Add(_updatePackageRepository);
     }
 
     public void BeginTransaction(SqliteTransaction transaction)
@@ -193,6 +218,7 @@ public class PackageCommands
         command.Transaction = transaction;
         selectCommand.Transaction = transaction;
         _queryCommand.Transaction = transaction;
+        _updateCommand.Transaction = transaction;
     }
 
     public void EndTransaction()
@@ -200,26 +226,32 @@ public class PackageCommands
         command.Transaction = null;
         selectCommand.Transaction = null;
         _queryCommand.Transaction = null;
+        _updateCommand.Transaction = null;
     }
 
-    public Error Insert(int userId, PackagePublish package)
+    public int Insert(int userId, PackageMetadata package)
     {
         this.userId.Value = userId;
         this.packageName.Value = package.Name;
-        this.packageDescription.Value = package.Description;
-        this.url.Value = package.Url;
+        this.packageDescription.Value = package.Summary;
+        this.url.Value = package.Repository;
 
+        SqliteDataReader reader;
         try
         {
-            command.ExecuteNonQuery();
+            reader = command.ExecuteReader();
         }
         catch (Exception e)
         {
             Console.Error.WriteLine($"ERROR: PackageCommands::Insert: {e.Message}");
-            return Error.NoSuchPackage;
+            throw new ColdStorageException(HttpStatusCode.InternalServerError, "Internal Server Error", e);
         }
 
-        return Error.Ok;
+        reader.Read();
+        int packageId = reader.GetInt32(0);
+        reader.Close();
+
+        return packageId;
     }
 
     public struct Package
@@ -294,6 +326,15 @@ public class PackageCommands
         reader.Close();
 
         return true;
+    }
+
+    public void UpdatePackage(Package package)
+    {
+        _updatePackageId.Value = package.id;
+        _updatePackageSummary.Value = package.description;
+        _updatePackageRepository.Value = package.url;
+
+        _updateCommand.ExecuteNonQuery();
     }
 }
 
@@ -391,7 +432,7 @@ public class PackageVersionCommands
         return versions;
     }
 
-    public int InsertPackage(int packageId, PackageVersionPublish package)
+    public int InsertPackage(int packageId, PackageMetadata package)
     {
         _insertPackageId.Value = packageId;
         _insertPackageVersion.Value = package.Version;
@@ -500,7 +541,7 @@ public class PackageFeatureCommands
         return features;
     }
 
-    public List<int> InsertFeatures(int packageId, PackageVersionPublish package)
+    public List<int> InsertFeatures(int packageId, PackageMetadata package)
     {
         _insertPackageId.Value = packageId;
 
@@ -631,7 +672,7 @@ public class PackageDepedencyCommands
         return dependencies;
     }
 
-    public List<int> InsertDependencies(int packageId, PackageVersionPublish package)
+    public List<int> InsertDependencies(int packageId, PackageMetadata package)
     {
         _insertPackageId.Value = packageId;
 

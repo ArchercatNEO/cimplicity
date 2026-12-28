@@ -261,77 +261,67 @@ public class Database : IDisposable, IRepository
         return newSessionToken;
     }
 
-    public void PublishPackage(string token, PackagePublish package)
+    public void PublishV1(string token, PackageMetadata metadata)
     {
         bool loggedIn = _activeSessions.TryGetValue(token, out Session session);
         if (!loggedIn)
         {
-            // TODO: fail
-            return;
+            throw new ColdStorageException(HttpStatusCode.Unauthorized, "Must be logged in to publish.");
         }
 
         DateTime timeout = session.lastAccess.AddMinutes(15);
         if (session.lastAccess.CompareTo(timeout) >= 0)
         {
-            // TODO: connection timed out.
-            return;
+            throw new ColdStorageException(HttpStatusCode.RequestTimeout, "Logged out after idle period.");
         }
 
         session.lastAccess = DateTime.UtcNow;
         _activeSessions[token] = session;
 
-        bool exists = _packages.TryGetPackage(package.Name, out PackageCommands.Package dbPackage);
+        int packageId;
+        bool exists = _packages.TryGetPackage(metadata.Name, out PackageCommands.Package dbPackage);
         if (exists)
         {
-            // TODO: already exists
-            return;
+            if (session.userId != dbPackage.userId)
+            {
+                throw new ColdStorageException(HttpStatusCode.Forbidden, "You must own the package to publish a version.");
+            }
+            
+            List<PackageVersionCommands.PackageVersion>? versions = _packageVersions.GetVersions(dbPackage.id);
+            Debug.Assert(versions != null);
+            foreach (var version in versions)
+            {
+                if (version.version == metadata.Version)
+                {
+                    throw new ColdStorageException(HttpStatusCode.BadRequest, "Package version already exists.");
+                }
+            }
+
+            PackageCommands.Package newMetadata = new()
+            {
+                id = dbPackage.id,
+                description = metadata.Summary,
+                url = metadata.Repository
+            };
+
+            _packages.UpdatePackage(newMetadata);
+
+            packageId = dbPackage.id;
         }
-
-        _packages.Insert(session.userId, package);
-        PublishPackageVersion(token, package);
-    }
-
-    public void PublishPackageVersion(string token, PackageVersionPublish package)
-    {
-        bool loggedIn = _activeSessions.TryGetValue(token, out Session session);
-        if (!loggedIn)
+        else
         {
-            // TODO: fail
-            return;
+            packageId = _packages.Insert(session.userId, metadata);
         }
 
-        DateTime timeout = session.lastAccess.AddMinutes(15);
-        if (session.lastAccess.CompareTo(timeout) >= 0)
-        {
-            // TODO: connection timed out.
-            return;
-        }
+        _packageVersions.InsertPackage(packageId, metadata);
+        _packageFeatures.InsertFeatures(packageId, metadata);
 
-        session.lastAccess = DateTime.UtcNow;
-        _activeSessions[token] = session;
-
-        bool exists = _packages.TryGetPackage(package.Name, out PackageCommands.Package dbPackage);
-        if (!exists)
-        {
-            // TODO: package doesn't exist
-            return;
-        }
-
-        if (session.userId != dbPackage.userId)
-        {
-            // TODO: user doesn't match
-            return;
-        }
-
-        _packageVersions.InsertPackage(dbPackage.id, package);
-        _packageFeatures.InsertFeatures(dbPackage.id, package);
-
-        List<int> pairIds = _packageDependencies.InsertDependencies(dbPackage.id, package);
-        Debug.Assert(pairIds.Count == package.Dependencies.Count, "Dependency count doesn't match");
+        List<int> pairIds = _packageDependencies.InsertDependencies(packageId, metadata);
+        Debug.Assert(pairIds.Count == metadata.Dependencies.Count, "Dependency count doesn't match");
         for (int i = 0; i < pairIds.Count; i++)
         {
             int pairId = pairIds[i];
-            Dependency dependency = package.Dependencies[i];
+            Dependency dependency = metadata.Dependencies[i];
 
             _packageOptionals.InsertOptionals(pairId, dependency);
             _packageDependencyFeatures.InsertDependencyFeatures(pairId, dependency);
@@ -414,542 +404,5 @@ public class Database : IDisposable, IRepository
         """;
 
         createDatabase.ExecuteNonQuery();
-    }
-
-    public string QueryPackages()
-    {
-        using SqliteCommand selectPackages = _connection.CreateCommand();
-        selectPackages.CommandText = """
-            SELECT Url, PackageName, Version, Hash, PackageVersionID
-            FROM Packages, PackageVersions
-            WHERE Packages.PackageId = PackageVersions.PackageId
-        """;
-
-        Dictionary<string, Package> packages = new();
-        using SqliteDataReader reader = selectPackages.ExecuteReader();
-        while (reader.Read())
-        {
-            string packageUrl = reader.GetString(0);
-            string packageName = reader.GetString(1);
-            string packageVersion = reader.GetString(2);
-            string packageHash = reader.GetString(3);
-            int packageVersionId = reader.GetInt32(4);
-
-            List<string> features = GetPackageFeatures(packageVersionId);
-
-            using SqliteCommand selectPackageDependencies = _connection.CreateCommand();
-            selectPackageDependencies.CommandText = """
-                SELECT PackagePairID, PackageName, Version
-                FROM PackageDependencies, PackageVersions, Packages
-                WHERE PackageDependencies.PackageVersionID = $packageVersion
-                AND PackageVersions.PackageVersionID = DependencyVersionID
-                AND Packages.PackageID = PackageVersions.PackageVersionID
-            """;
-
-            selectPackageDependencies.Parameters.AddWithValue("packageVersion", packageVersionId);
-
-            List<Dependency> dependencies = new();
-            using SqliteDataReader dependencyReader = selectPackageDependencies.ExecuteReader();
-            while (dependencyReader.Read())
-            {
-                int pairId = dependencyReader.GetInt32(0);
-                string dependencyName = dependencyReader.GetString(1);
-                string dependencyVersion = dependencyReader.GetString(2);
-                List<string> dependencyOptionals = GetDependencyOptionals(pairId);
-                Dictionary<string, List<string>> dependencyFeatures = GetDependencyFeatures(pairId);
-
-                Dependency dependency = new()
-                {
-                    Name = dependencyName,
-                    Version = dependencyVersion,
-                    Optionals = dependencyOptionals,
-                    Features = dependencyFeatures
-                };
-
-                dependencies.Add(dependency);
-            }
-
-            PackageVersion version = new()
-            {
-                Hash = packageHash,
-                Features = features,
-                Dependencies = dependencies
-            };
-
-            Package? package = null;
-            if (packages.TryGetValue(packageName, out package))
-            {
-                package.Versions.Add(packageVersion, version);
-            }
-            else
-            {
-                package = new()
-                {
-                    Src = packageUrl,
-                    Versions = new Dictionary<string, PackageVersion>()
-                };
-
-                package.Versions.Add(packageVersion, version);
-                packages.Add(packageName, package);
-            }
-        }
-
-        return JsonSerializer.Serialize(packages, _serializeOptions);
-    }
-
-    private List<string> GetPackageFeatures(int packageVersionId)
-    {
-        using SqliteCommand selectPackageFeatures = _connection.CreateCommand();
-        selectPackageFeatures.CommandText = """
-            SELECT FeatureName
-            FROM PackageFeatures
-            WHERE PackageFeatures.PackageVersionID = $packageVersion
-        """;
-
-        selectPackageFeatures.Parameters.AddWithValue("packageVersion", packageVersionId);
-
-        List<string> features = new();
-        using SqliteDataReader featureReader = selectPackageFeatures.ExecuteReader();
-        while (featureReader.Read())
-        {
-            string packageFeature = featureReader.GetString(0);
-            features.Add(packageFeature);
-        }
-
-        return features;
-    }
-
-    private List<string> GetDependencyOptionals(int pairId)
-    {
-        using SqliteCommand selectDependencyOptionals = _connection.CreateCommand();
-        selectDependencyOptionals.CommandText = """
-            SELECT FeatureName
-            FROM PackageDependencyOptionals, PackageFeatures
-            WHERE PackageDependencyOptionals.PackagePairID = $pairId
-            AND PackageDependencyOptionals.FeatureID = PackageFeatures.PackageFeatureID
-        """;
-
-        selectDependencyOptionals.Parameters.AddWithValue("pairId", pairId);
-
-        List<string> optionals = new();
-        SqliteDataReader optionalsReader = selectDependencyOptionals.ExecuteReader();
-        while (optionalsReader.Read())
-        {
-            string featureName = optionalsReader.GetString(0);
-            optionals.Add(featureName);
-        }
-
-        return optionals;
-    }
-
-    private Dictionary<string, List<string>> GetDependencyFeatures(int pairId)
-    {
-        using SqliteCommand selectDependencyFeatures = _connection.CreateCommand();
-        selectDependencyFeatures.CommandText = """
-            SELECT DependencyFeatureID, FeatureName
-            FROM PackageDependencyFeatures, PackageFeatures
-            WHERE PackageDependencyFeatures.PackagePairID = $pairId
-            AND PackageFeatures.PackageFeatureID = PackageDependencyFeatures.DependencyFeatureID
-        """;
-
-        selectDependencyFeatures.Parameters.AddWithValue("pairId", pairId);
-
-        Dictionary<string, List<string>> features = new();
-        SqliteDataReader dependencyFeatureReader = selectDependencyFeatures.ExecuteReader();
-        while (dependencyFeatureReader.Read())
-        {
-            int featureId = dependencyFeatureReader.GetInt32(0);
-            string featureName = dependencyFeatureReader.GetString(1);
-
-            if (features.ContainsKey(featureName))
-            {
-                continue;
-            }
-            else
-            {
-                using SqliteCommand selectOptionalFeatures = _connection.CreateCommand();
-                selectOptionalFeatures.CommandText = """
-                    SELECT FeatureName
-                    FROM PackageDependencyFeatures, PackageFeatures
-                    WHERE PackageDependencyFeatures.PackagePairID = $pairId
-                    AND PackageFeatures.PackageFeatureID = PackageDependencyFeatures.PackageFeatureID
-                """;
-
-                selectOptionalFeatures.Parameters.AddWithValue("pairId", pairId);
-
-                List<string> optionals = new();
-                SqliteDataReader optionalReader = selectOptionalFeatures.ExecuteReader();
-                while (optionalReader.Read())
-                {
-                    string enablingFeature = optionalReader.GetString(0);
-
-                    optionals.Add(enablingFeature);
-                }
-
-                features.Add(featureName, optionals);
-            }
-        }
-
-        return features;
-    }
-
-    public void WriteDatabase()
-    {
-        CreateDatabaseV1();
-
-        // Testing does not require a strong password.
-        _authors.Insert("ArchercatNEO", "Password1234");
-        _authors.Insert("OENtacrehcrA", "4321drowssaP");
-
-        string[] packages = ["dav1d", "svt-av1", "libx264", "libx265"];
-        foreach (string package in packages)
-        {
-            PackagePublish publish = new()
-            {
-                Url = $"https://archercatneo.com/{package}",
-                Description = "Your Mum",
-                Name = package,
-                Version = "1.0.0",
-                Hash = "sha256-hguhugasgaiusgdausd",
-                Features = ["predictive"],
-                Dependencies = new()
-            };
-
-            PackageInsert("ArchercatNEO", publish);
-        }
-
-        List<Dependency> ffmpegDeps = new();
-        foreach (string package in packages)
-        {
-            Dependency dep = new()
-            {
-                Name = package,
-                Version = "1.0.0",
-                Optionals = [package],
-                Features = new()
-                {
-                    {"predictive", ["predictive"] }
-                }
-            };
-
-            ffmpegDeps.Add(dep);
-        }
-
-        PackagePublish ffmpreg = new()
-        {
-            Url = $"https://archercatneo.com/ffmpreg",
-            Description = "The best video encoder/decoder",
-            Name = "ffmpreg",
-            Version = "1.0.0",
-            Hash = "sha256-hguhugasgaiusgdausd",
-            Features = [.. packages, "predictive"],
-            Dependencies = ffmpegDeps
-        };
-
-        try
-        {
-            PackageInsert("ArchercatNEO", ffmpreg);
-        }
-        catch (Exception e)
-        {
-            Console.Error.WriteLine(e.Message);
-            Console.Error.WriteLine(e.StackTrace);
-        }
-    }
-
-    public Error PackageInsert(string username, PackagePublish package)
-    {
-        // TODO: can this be combined into a single query?
-        using SqliteCommand useridQuery = _connection.CreateCommand();
-        useridQuery.CommandText = """
-            SELECT UserID
-            FROM Authors
-            WHERE Username = $username
-        """;
-
-        useridQuery.Parameters.AddWithValue("username", username);
-
-        SqliteDataReader reader = useridQuery.ExecuteReader();
-        if (!reader.Read())
-        {
-            Console.Error.WriteLine("ERROR: no such author.");
-            return Error.NoSuchUser;
-        }
-
-        int userId = reader.GetInt32(0);
-
-        using SqliteCommand insertQuery = _connection.CreateCommand();
-        insertQuery.CommandText = """
-            INSERT INTO Packages
-            VALUES(NULL, $userId, $packageName, $packageDescription, $url);
-        """;
-
-        insertQuery.Parameters.AddWithValue("userId", userId);
-        insertQuery.Parameters.AddWithValue("packageName", package.Name);
-        insertQuery.Parameters.AddWithValue("packageDescription", package.Description);
-        insertQuery.Parameters.AddWithValue("url", package.Url);
-
-        insertQuery.ExecuteNonQuery();
-
-        Error result = PackageVersionInsert(package);
-        return result;
-    }
-
-    public Error PackageVersionInsert(PackageVersionPublish package)
-    {
-        // TODO: can this be combined into a single query?
-        using SqliteCommand packageidQuery = _connection.CreateCommand();
-        packageidQuery.CommandText = """
-            SELECT PackageID
-            FROM Packages
-            WHERE PackageName = $name
-        """;
-
-        packageidQuery.Parameters.AddWithValue("name", package.Name);
-
-        SqliteDataReader reader = packageidQuery.ExecuteReader();
-        if (!reader.Read())
-        {
-            Console.Error.WriteLine("ERROR: no such package.");
-            return Error.NoSuchPackage;
-        }
-
-        int packageId = reader.GetInt32(0);
-
-        using SqliteCommand command = _connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO PackageVersions
-            VALUES(NULL, $packageId, $packageVersion, $hash);
-        """;
-
-        command.Parameters.AddWithValue("packageId", packageId);
-        command.Parameters.AddWithValue("packageVersion", package.Version);
-        command.Parameters.AddWithValue("hash", package.Hash);
-
-        command.ExecuteNonQuery();
-
-        using SqliteCommand packageVersionIdQuery = _connection.CreateCommand();
-        packageVersionIdQuery.CommandText = """
-            SELECT PackageVersionID
-            FROM PackageVersions
-            WHERE PackageID = $packageId
-            AND Version = $version
-        """;
-
-        packageVersionIdQuery.Parameters.AddWithValue("packageId", packageId);
-        packageVersionIdQuery.Parameters.AddWithValue("version", package.Version);
-
-        SqliteDataReader packageVersionReader = packageVersionIdQuery.ExecuteReader();
-        if (!packageVersionReader.Read())
-        {
-            Console.Error.WriteLine("ERROR: no such package.");
-            return Error.NoSuchPackageVersion;
-        }
-
-        int packageVersionId = packageVersionReader.GetInt32(0);
-
-        Error result = PackageFeaturesInsert(packageVersionId, package.Features);
-        if (result != Error.Ok)
-        {
-            return result;
-        }
-
-        result = PackageDependenciesInsert(packageVersionId, package.Dependencies);
-        return result;
-    }
-
-    private Error PackageFeaturesInsert(int packageId, List<string> features)
-    {
-        SqliteCommand insertFeature = _connection.CreateCommand();
-        insertFeature.CommandText = """
-            INSERT INTO PackageFeatures
-            VALUES (NULL, $packageId, $name)
-        """;
-
-        insertFeature.Parameters.AddWithValue("packageId", packageId);
-
-        SqliteParameter featureName = insertFeature.CreateParameter();
-        featureName.ParameterName = "name";
-        insertFeature.Parameters.Add(featureName);
-
-        foreach (string feature in features)
-        {
-            featureName.Value = feature;
-            insertFeature.ExecuteNonQuery();
-        }
-
-        return Error.Ok;
-    }
-
-    private Error PackageDependenciesInsert(int packageId, List<Dependency> dependencies)
-    {
-        SqliteCommand insertPackageDependencies = _connection.CreateCommand();
-        insertPackageDependencies.CommandText = """
-            INSERT INTO PackageDependencies
-            VALUES (NULL, $packageId, $dependencyId)
-        """;
-
-        insertPackageDependencies.Parameters.AddWithValue("packageId", packageId);
-
-        SqliteParameter dependencyIdParamater = insertPackageDependencies.CreateParameter();
-        dependencyIdParamater.ParameterName = "dependencyId";
-        insertPackageDependencies.Parameters.Add(dependencyIdParamater);
-
-        foreach (Dependency dependency in dependencies)
-        {
-            SqliteCommand selectPackageId = _connection.CreateCommand();
-            selectPackageId.CommandText = """
-                SELECT PackageVersionID
-                FROM Packages, PackageVersions
-                WHERE Packages.PackageName = $packageName
-                AND Packages.PackageID = PackageVersions.PackageID
-                AND PackageVersions.Version = $packageVersion
-            """;
-
-            selectPackageId.Parameters.AddWithValue("packageName", dependency.Name);
-            selectPackageId.Parameters.AddWithValue("packageVersion", dependency.Version);
-
-            SqliteDataReader packageIdReader = selectPackageId.ExecuteReader();
-            if (!packageIdReader.Read())
-            {
-                Console.Error.WriteLine("ERROR: Failed to get dependency.");
-                return Error.NoSuchDependency;
-            }
-
-            int dependencyId = packageIdReader.GetInt32(0);
-            dependencyIdParamater.Value = dependencyId;
-            insertPackageDependencies.ExecuteNonQuery();
-
-            SqliteCommand selectPairId = _connection.CreateCommand();
-            selectPairId.CommandText = """
-                SELECT PackagePairID
-                FROM PackageDependencies
-                WHERE PackageVersionID = $packageId
-                AND DependencyVersionID = $dependencyId
-            """;
-
-            selectPairId.Parameters.AddWithValue("packageId", packageId);
-            selectPairId.Parameters.AddWithValue("dependencyId", dependencyId);
-
-            SqliteDataReader pairIdReader = selectPairId.ExecuteReader();
-            if (!pairIdReader.Read())
-            {
-                Console.Error.WriteLine("ERROR: Package does not have such dependency.");
-                return Error.MissingDependency;
-            }
-
-            int pairId = packageIdReader.GetInt32(0);
-
-            foreach (string feature in dependency.Optionals)
-            {
-                SqliteCommand selectFeatureId = _connection.CreateCommand();
-                selectFeatureId.CommandText = """
-                    SELECT PackageFeatureID
-                    FROM PackageFeatures
-                    WHERE PackageFeatures.PackageVersionID = $packageId
-                    AND PackageFeatures.FeatureName = $featureName
-                """;
-
-                selectFeatureId.Parameters.AddWithValue("packageId", packageId);
-                selectFeatureId.Parameters.AddWithValue("featureName", feature);
-
-                SqliteDataReader featureIdReader = selectFeatureId.ExecuteReader();
-                if (!featureIdReader.Read())
-                {
-                    Console.Error.WriteLine("ERROR: No such feature");
-                    return Error.NoSuchFeature;
-                }
-
-                int featureId = featureIdReader.GetInt32(0);
-
-                SqliteCommand insertPackageOptionals = _connection.CreateCommand();
-                insertPackageOptionals.CommandText = """
-                    INSERT INTO PackageDependencyOptionals
-                    VALUES ($pairId, $featureId)
-                """;
-
-                insertPackageOptionals.Parameters.AddWithValue("pairId", pairId);
-                insertPackageOptionals.Parameters.AddWithValue("featureId", featureId);
-
-                insertPackageOptionals.ExecuteNonQuery();
-            }
-
-            foreach (var (optionalFeature, enablingFeatures) in dependency.Features)
-            {
-                SqliteCommand selectDependencyFeatureId = _connection.CreateCommand();
-                selectDependencyFeatureId.CommandText = """
-                    SELECT PackageFeatureID
-                    FROM PackageFeatures
-                    WHERE PackageFeatures.PackageVersionID = $packageId
-                    AND PackageFeatures.FeatureName = $featureName
-                """;
-
-                selectDependencyFeatureId.Parameters.AddWithValue("packageId", dependencyId);
-                selectDependencyFeatureId.Parameters.AddWithValue("featureName", optionalFeature);
-
-                SqliteDataReader dependencyFeatureIdReader = selectDependencyFeatureId.ExecuteReader();
-                if (!dependencyFeatureIdReader.Read())
-                {
-                    Console.Error.WriteLine("ERROR: No such feature");
-                    return Error.NoSuchFeature;
-                }
-
-                int dependencyFeatureId = dependencyFeatureIdReader.GetInt32(0);
-
-                if (enablingFeatures.Count == 0)
-                {
-                    SqliteCommand insertDependencyFeatureSingle = _connection.CreateCommand();
-                    insertDependencyFeatureSingle.CommandText = """
-                        INSERT INTO PackageDependencyFeatures
-                        VALUES ($pairId, $featureId, NULL)
-                    """;
-
-                    insertDependencyFeatureSingle.Parameters.AddWithValue("pairId", pairId);
-                    insertDependencyFeatureSingle.Parameters.AddWithValue("featureId", dependencyFeatureId);
-
-                    insertDependencyFeatureSingle.ExecuteNonQuery();
-                }
-                else
-                {
-                    // I'm a never nester
-                    foreach (string enablingFeature in enablingFeatures)
-                    {
-                        SqliteCommand selectPackageFeatureId = _connection.CreateCommand();
-                        selectPackageFeatureId.CommandText = """
-                            SELECT PackageFeatureID
-                            FROM PackageFeatures
-                            WHERE PackageFeatures.PackageVersionID = $packageId
-                            AND PackageFeatures.FeatureName = $featureName
-                        """;
-
-                        selectPackageFeatureId.Parameters.AddWithValue("packageId", packageId);
-                        selectPackageFeatureId.Parameters.AddWithValue("featureName", enablingFeature);
-
-                        SqliteDataReader packageFeatureIdReader = selectPackageFeatureId.ExecuteReader();
-                        if (!packageFeatureIdReader.Read())
-                        {
-                            Console.Error.WriteLine("ERROR: No such feature");
-                            return Error.NoSuchFeature;
-                        }
-
-                        int packageFeatureId = packageFeatureIdReader.GetInt32(0);
-
-                        SqliteCommand insertDependencyFeatureOptional = _connection.CreateCommand();
-                        insertDependencyFeatureOptional.CommandText = """
-                            INSERT INTO PackageDependencyFeatures
-                            VALUES ($pairId, $featureId, $packageFeatureId)
-                        """;
-
-                        insertDependencyFeatureOptional.Parameters.AddWithValue("pairId", pairId);
-                        insertDependencyFeatureOptional.Parameters.AddWithValue("featureId", dependencyFeatureId);
-                        insertDependencyFeatureOptional.Parameters.AddWithValue("packageFeatureId", packageFeatureId);
-
-                        insertDependencyFeatureOptional.ExecuteNonQuery();
-                    }
-                }
-            }
-        }
-
-        return Error.Ok;
     }
 }
