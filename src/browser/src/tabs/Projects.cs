@@ -86,6 +86,36 @@ public class ProjectsTab
         return _view;
     }
 
+    private string GetGitHash()
+    {
+        string root = Directory.GetCurrentDirectory();
+        bool foundGit = false;
+        while (!foundGit)
+        {
+            string[] subdirs = Directory.GetDirectories(root);
+            foreach (string subdir in subdirs)
+            {
+                string dirName = System.IO.Path.GetFileName(subdir);
+                if (dirName == ".git")
+                {
+                    foundGit = true;
+                    break;
+                }
+            }
+
+            if (!foundGit)
+            {
+                root = Directory.GetParent(root).FullName;
+            }
+        }
+
+        string head = root + "/.git/ORIG_HEAD";
+        string hash = File.ReadAllText(head).Trim();
+
+        // TODO: figure out how git actually gets this value
+        return "sha256-YiK5MtQHmo8xSjg36YvzUoEIv9js4BOZ8LWweDykizk=";
+    }
+
     private void ReloadAttrs()
     {
         string? projectPath = Environment.GetEnvironmentVariable("NIX_ATTRS_LOCAL_JSON_FILE");
@@ -143,42 +173,19 @@ public class ProjectsTab
                     dependencies.Add(dependency);
                 }
 
-                string root = Directory.GetCurrentDirectory();
-                bool foundGit = false;
-                while (!foundGit)
+                PackageMetadata publish = new()
                 {
-                    string[] subdirs = Directory.GetDirectories(root);
-                    foreach (string subdir in subdirs)
-                    {
-                        string dirName = System.IO.Path.GetFileName(subdir);
-                        if (dirName == ".git")
-                        {
-                            foundGit = true;
-                            break;
-                        }
-                    }
-
-                    if (!foundGit)
-                    {
-                        root = Directory.GetParent(root).FullName;
-                    }
-                }
-
-                string head = root + "/.git/ORIG_HEAD";
-                string hash = File.ReadAllText(head).Trim();
-
-                PackagePublish publish = new()
-                {
-                    Url = package.Repository,
-                    Description = package.Description,
                     Name = package.Name,
+                    Repository = package.Repository,
+                    Summary = package.Description,
                     Version = package.Version,
-                    Hash = hash,
+                    Revision = $"v{package.Version}",
+                    Hash = GetGitHash(),
                     Features = package.Features,
                     Dependencies = dependencies,
                 };
 
-                _repository.PublishPackage("", publish);
+                _repository.PublishV1("", publish);
             }, (_, _) =>
             {
                 Process nix = new Process();

@@ -121,35 +121,18 @@ public class Repository : IRepository
         return maybePackages;
     }
 
-    public void PublishPackage(string token, PackagePublish package)
+    public void PublishV1(string token, PackageMetadata metadata)
     {
         JsonSerializerOptions serializeOptions = new()
         {
             IncludeFields = true
         };
 
-        string content = JsonSerializer.Serialize(package, serializeOptions);
+        string content = JsonSerializer.Serialize(metadata, serializeOptions);
 
         HttpRequestMessage request = new();
         request.Method = HttpMethod.Post;
-        request.RequestUri = new Uri("/publish/package", UriKind.Relative);
-        request.Content = new StringContent(content, Encoding.UTF8, "application/json");
-
-        _client.Send(request);
-    }
-
-    public void PublishPackageVersion(string token, PackageVersionPublish package)
-    {
-        JsonSerializerOptions serializeOptions = new()
-        {
-            IncludeFields = true
-        };
-
-        string content = JsonSerializer.Serialize(package, serializeOptions);
-
-        HttpRequestMessage request = new();
-        request.Method = HttpMethod.Post;
-        request.RequestUri = new Uri("/publish/version", UriKind.Relative);
+        request.RequestUri = new Uri("/publish", UriKind.Relative);
         request.Content = new StringContent(content, Encoding.UTF8, "application/json");
 
         _client.Send(request);
