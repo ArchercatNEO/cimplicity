@@ -345,13 +345,14 @@ public class PackageVersionCommands
     private SqliteCommand _insertCommand;
     private SqliteParameter _insertPackageId;
     private SqliteParameter _insertPackageVersion;
+    private SqliteParameter _insertPackageRevision;
     private SqliteParameter _insertPackageHash;
 
     public PackageVersionCommands(SqliteConnection connection)
     {
         _selectCommand = connection.CreateCommand();
         _selectCommand.CommandText = """
-            SELECT PackageVersionID, Version, Hash
+            SELECT PackageVersionID, Version, Revision, Hash
             FROM PackageVersions
             WHERE PackageVersions.PackageID = $packageId;
         """;
@@ -363,11 +364,8 @@ public class PackageVersionCommands
         _insertCommand = connection.CreateCommand();
         _insertCommand.CommandText = """
             INSERT INTO PackageVersions
-            VALUES (NULL, $packageId, $packageVersion, $packageHash);
-
-            SELECT PackageVersionID
-            FROM PackageVersions
-            WHERE Hash = $packageHash;
+            VALUES (NULL, $packageId, $packageVersion, $packageRevision, $packageHash)
+            RETURNING PackageVersionID;
         """;
 
         _insertPackageId = _insertCommand.CreateParameter();
@@ -377,6 +375,10 @@ public class PackageVersionCommands
         _insertPackageVersion = _insertCommand.CreateParameter();
         _insertPackageVersion.ParameterName = "packageVersion";
         _insertCommand.Parameters.Add(_insertPackageVersion);
+
+        _insertPackageRevision = _insertCommand.CreateParameter();
+        _insertPackageRevision.ParameterName = "packageRevision";
+        _insertCommand.Parameters.Add(_insertPackageRevision);
 
         _insertPackageHash = _insertCommand.CreateParameter();
         _insertPackageHash.ParameterName = "packageHash";
@@ -399,6 +401,7 @@ public class PackageVersionCommands
     {
         public int id;
         public string version;
+        public string revision;
         public string hash;
     }
 
@@ -423,7 +426,8 @@ public class PackageVersionCommands
             PackageVersion version = new();
             version.id = reader.GetInt32(0);
             version.version = reader.GetString(1);
-            version.hash = reader.GetString(2);
+            version.revision = reader.GetString(2);
+            version.hash = reader.GetString(3);
             versions.Add(version);
         }
 
@@ -436,6 +440,7 @@ public class PackageVersionCommands
     {
         _insertPackageId.Value = packageId;
         _insertPackageVersion.Value = package.Version;
+        _insertPackageRevision.Value = package.Revision;
         _insertPackageHash.Value = package.Hash;
 
         SqliteDataReader reader;

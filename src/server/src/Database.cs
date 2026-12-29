@@ -163,6 +163,7 @@ public class Database : IDisposable, IRepository
 
                 PackageVersion version = new()
                 {
+                    Revision = internalVersion.revision,
                     Hash = internalVersion.hash,
                     Features = features,
                     Dependencies = dependencies
@@ -365,6 +366,7 @@ public class Database : IDisposable, IRepository
                 PackageVersionID integer PRIMARY KEY,
                 PackageID int,
                 Version varchar(32),
+                Revision VARCHAR(32),
                 Hash char(44)
             );
 

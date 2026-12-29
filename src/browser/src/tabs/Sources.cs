@@ -169,7 +169,7 @@ public class SourcesTab
     {
         TextBlock title = new TextBlock()
         {
-            Text = $"{name} {version}",
+            Text = $"{name} {version} [{package.Revision}]",
             FontSize = 50,
             FontWeight = FontWeight.Bold
         };

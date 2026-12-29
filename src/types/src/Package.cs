@@ -8,6 +8,7 @@ public class Package
 
 public class PackageVersion
 {
+    public required string Revision { get; set; }
     public required string Hash { get; set; }
     public required List<string> Features { get; set; }
     public required List<Dependency> Dependencies { get; set; }
@@ -26,7 +27,6 @@ public class PackageMetadata
     public required string Name { get; set; }
     public required string Repository { get; set; }
     public string? Summary { get; set; }
-    public string? Readme { get; set; }
     public required string Version { get; set; }
     public required string Revision { get; set; }
     public required string Hash { get; set; }

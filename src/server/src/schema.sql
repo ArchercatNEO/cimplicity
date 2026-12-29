@@ -17,6 +17,7 @@ CREATE TABLE PackageVersions (
     PackageVersionID integer PRIMARY KEY,
     PackageID int,
     Version varchar(32),
+    Revision VARCHAR(32),
     Hash char(44)
 );
 
