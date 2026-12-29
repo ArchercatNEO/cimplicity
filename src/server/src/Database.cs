@@ -348,57 +348,57 @@ public class Database : IDisposable, IRepository
         using SqliteCommand createDatabase = _connection.CreateCommand();
         createDatabase.CommandText = """
             CREATE TABLE Authors (
-                UserID integer PRIMARY KEY,
-                Username varchar(64),
-                PasswordHash char(44),
-                PasswordSalt char(44)
+                UserID INTEGER PRIMARY KEY,
+                Username VARCHAR(64),
+                PasswordHash CHAR(44),
+                PasswordSalt CHAR(44)
             );
 
             CREATE TABLE Packages (
-                PackageID integer PRIMARY KEY,
-                UserID int,
-                PackageName varchar(64),
-                PackageDescription text,
-                Url varchar(256)
+                PackageID INTEGER PRIMARY KEY,
+                UserID INT,
+                PackageName VARCHAR(64),
+                PackageDescription TEXT,
+                Url VARCHAR(256)
             );
 
             CREATE TABLE PackageVersions (
-                PackageVersionID integer PRIMARY KEY,
-                PackageID int,
-                Version varchar(32),
+                PackageVersionID INTEGER PRIMARY KEY,
+                PackageID INT,
+                Version VARCHAR(32),
                 Revision VARCHAR(32),
-                Hash char(44)
+                Hash CHAR(44)
             );
 
             CREATE TABLE PackageFeatures (
-                PackageFeatureID integer PRIMARY KEY,
-                PackageVersionID int,
-                FeatureName varchar(32)
+                PackageFeatureID INTEGER PRIMARY KEY,
+                PackageVersionID INT,
+                FeatureName VARCHAR(32)
             );
 
             CREATE TABLE PackageDependenciesV2 (
                 DependencyPairID INTEGER PRIMARY KEY,
                 PackageVersionID INT,
                 DependencyID INT,
-                DependencyVersions VARCHAR(16)
+                DependencyVersions VARCHAR(16),
             );
 
             CREATE TABLE PackageDependencyOptionalsV2 (
                 DependencyOptionalID INTEGER PRIMARY KEY,
                 DependencyPairID INT,
-                PackageFeatureID INT
+                PackageFeatureID INT,
             );
 
             CREATE TABLE PackageDependencyFeaturesV2 (
                 DependencyFeatureID INTEGER PRIMARY KEY,
                 DependencyPairID INT,
-                DependencyFeatureName VARCHAR(32)
+                DependencyFeatureName VARCHAR(32),
             );
 
             CREATE TABLE PackageDependencyFeatureOptionalsV2 (
                 FeatureOptionalID INTEGER PRIMARY KEY,
                 DependencyFeatureID INT,
-                PackageFeatureID INT
+                PackageFeatureID INT,
             );
 
             CREATE TABLE PackageDependencies (

@@ -1,30 +1,30 @@
 CREATE TABLE Authors (
-    UserID integer PRIMARY KEY,
-    Username varchar(64),
-    PasswordHash char(44),
-    PasswordSalt char(44)
+    UserID INTEGER PRIMARY KEY,
+    Username VARCHAR(64),
+    PasswordHash CHAR(44),
+    PasswordSalt CHAR(44)
 );
 
 CREATE TABLE Packages (
-    PackageID integer PRIMARY KEY,
-    UserID int,
-    PackageName varchar(64),
-    PackageDescription text,
-    Url varchar(256)
+    PackageID INTEGER PRIMARY KEY,
+    UserID INT,
+    PackageName VARCHAR(64),
+    PackageDescription TEXT,
+    Url VARCHAR(256)
 );
 
 CREATE TABLE PackageVersions (
-    PackageVersionID integer PRIMARY KEY,
-    PackageID int,
-    Version varchar(32),
+    PackageVersionID INTEGER PRIMARY KEY,
+    PackageID INT,
+    Version VARCHAR(32),
     Revision VARCHAR(32),
-    Hash char(44)
+    Hash CHAR(44)
 );
 
 CREATE TABLE PackageFeatures (
-    PackageFeatureID integer PRIMARY KEY,
-    PackageVersionID int,
-    FeatureName varchar(32)
+    PackageFeatureID INTEGER PRIMARY KEY,
+    PackageVersionID INT,
+    FeatureName VARCHAR(32)
 );
 
 CREATE TABLE PackageDependenciesV2 (
