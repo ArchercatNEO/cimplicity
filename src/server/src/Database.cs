@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Cimplicity.Types;
 using Microsoft.Data.Sqlite;
 
@@ -278,6 +279,8 @@ public class Database : IDisposable, IRepository
         session.lastAccess = DateTime.UtcNow;
         _activeSessions[token] = session;
 
+        ValidatePackage(metadata);
+
         int packageId;
         bool exists = _packages.TryGetPackage(metadata.Name, out PackageCommands.Package dbPackage);
         if (exists)
@@ -325,6 +328,17 @@ public class Database : IDisposable, IRepository
 
             _packageOptionals.InsertOptionals(pairId, dependency);
             _packageDependencyFeatures.InsertDependencyFeatures(pairId, dependency);
+        }
+    }
+
+    private void ValidatePackage(PackageMetadata metadata)
+    {
+        // Validate the URL points to a well-known git repository.
+        string pattern = "https://(github\\.com)|(gitlab\\.com)|(codeberg\\.org)/.*";
+        bool validGit = Regex.IsMatch(metadata.Repository, pattern);
+        if (!validGit)
+        {
+            throw new ColdStorageException(HttpStatusCode.BadRequest, "Repository URL is not allowed.");
         }
     }
 
