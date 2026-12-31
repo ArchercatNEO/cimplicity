@@ -86,34 +86,21 @@ public class ProjectsTab
         return _view;
     }
 
-    private string GetGitHash()
+    private string GetGitHash(Configuration metadata)
     {
-        string root = Directory.GetCurrentDirectory();
-        bool foundGit = false;
-        while (!foundGit)
-        {
-            string[] subdirs = Directory.GetDirectories(root);
-            foreach (string subdir in subdirs)
-            {
-                string dirName = System.IO.Path.GetFileName(subdir);
-                if (dirName == ".git")
-                {
-                    foundGit = true;
-                    break;
-                }
-            }
+        Process git = new();
+        git.StartInfo.FileName = "git";
+        git.StartInfo.Arguments = $"rev-parse {metadata.Rev}^{{tree}}";
+        git.StartInfo.RedirectStandardOutput = true;
 
-            if (!foundGit)
-            {
-                root = Directory.GetParent(root).FullName;
-            }
-        }
+        git.Start();
+        git.WaitForExit();
+        string treeHashHex = git.StandardOutput.ReadToEnd().Trim();
+        Console.WriteLine($"Tree hash: {treeHashHex}");
 
-        string head = root + "/.git/ORIG_HEAD";
-        string hash = File.ReadAllText(head).Trim();
-
-        // TODO: figure out how git actually gets this value
-        return "sha256-YiK5MtQHmo8xSjg36YvzUoEIv9js4BOZ8LWweDykizk=";
+        byte[] treeHashBase64Bytes = Convert.FromHexString(treeHashHex);
+        string treeHashBase64 = Convert.ToBase64String(treeHashBase64Bytes);
+        return $"sha1-{treeHashBase64}";
     }
 
     private void ReloadAttrs()
@@ -179,8 +166,8 @@ public class ProjectsTab
                     Repository = package.Repository,
                     Summary = package.Description,
                     Version = package.Version,
-                    Revision = $"v{package.Version}",
-                    Hash = GetGitHash(),
+                    Revision = package.Rev,
+                    Hash = GetGitHash(package),
                     Features = package.Features,
                     Dependencies = dependencies,
                 };

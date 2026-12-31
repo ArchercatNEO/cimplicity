@@ -3,6 +3,7 @@
   description = "An audio/video antiplexer";
   repository = "https://github.com/ArchercatNEO/cimplicity";
   version = "1.0.0";
+  rev = "improved-test-data";
 
   features = [
     "x86_asm"
