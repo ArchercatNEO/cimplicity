@@ -590,9 +590,9 @@ public class PackageDepedencyCommands
         _selectCommand = connection.CreateCommand();
         _selectCommand.CommandText = """
             SELECT DependencyPairID, PackageVersionID, Packages.PackageName, DependencyVersions
-            FROM PackageDependenciesV2, Packages
-            WHERE Packages.PackageID = PackageDependenciesV2.DependencyID
-            AND PackageDependenciesV2.PackageVersionID = $packageId
+            FROM PackageDependencies, Packages
+            WHERE Packages.PackageID = PackageDependencies.DependencyID
+            AND PackageDependencies.PackageVersionID = $packageId
         """;
 
         _selectPackageId = _selectCommand.CreateParameter();
@@ -601,15 +601,15 @@ public class PackageDepedencyCommands
 
         _insertCommand = connection.CreateCommand();
         _insertCommand.CommandText = """
-            INSERT INTO PackageDependenciesV2
+            INSERT INTO PackageDependencies
             SELECT NULL, $packageId, PackageID, $dependencyVersions
             FROM Packages
             WHERE PackageName = $dependencyName;
 
-            SELECT PackageDependenciesV2.DependencyPairID
-            FROM PackageDependenciesV2, Packages
-            WHERE PackageDependenciesV2.PackageVersionID = $packageId
-            AND PackageDependenciesV2.DependencyID = Packages.PackageID
+            SELECT PackageDependencies.DependencyPairID
+            FROM PackageDependencies, Packages
+            WHERE PackageDependencies.PackageVersionID = $packageId
+            AND PackageDependencies.DependencyID = Packages.PackageID
             AND Packages.PackageName = $dependencyName;
         """;
 
@@ -721,9 +721,9 @@ public class PackageOptionalsCommands
         _selectCommand = connection.CreateCommand();
         _selectCommand.CommandText = """
             SELECT PackageFeatures.FeatureName
-            FROM PackageDependencyOptionalsV2, PackageFeatures
-            WHERE PackageFeatures.PackageFeatureID = PackageDependencyOptionalsV2.PackageFeatureID
-            AND PackageDependencyOptionalsV2.DependencyPairID = $packagePair
+            FROM PackageDependencyOptionals, PackageFeatures
+            WHERE PackageFeatures.PackageFeatureID = PackageDependencyOptionals.PackageFeatureID
+            AND PackageDependencyOptionals.DependencyPairID = $packagePair
         """;
 
         _selectPackagePair = _selectCommand.CreateParameter();
@@ -732,11 +732,11 @@ public class PackageOptionalsCommands
 
         _insertCommand = connection.CreateCommand();
         _insertCommand.CommandText = """
-            INSERT INTO PackageDependencyOptionalsV2
+            INSERT INTO PackageDependencyOptionals
             SELECT NULL, $packagePair, PackageFeatures.PackageFeatureID
-            FROM PackageDependenciesV2, PackageFeatures
-            WHERE PackageDependenciesV2.DependencyPairID = $packagePair
-            AND PackageDependenciesV2.PackageVersionID = PackageFeatures.PackageVersionID
+            FROM PackageDependencies, PackageFeatures
+            WHERE PackageDependencies.DependencyPairID = $packagePair
+            AND PackageDependencies.PackageVersionID = PackageFeatures.PackageVersionID
             AND PackageFeatures.FeatureName = $featureName
             RETURNING DependencyOptionalID;
         """;
@@ -844,8 +844,8 @@ public class PackageDepedencyFeatureCommands
         _selectFeaturesCommand = connection.CreateCommand();
         _selectFeaturesCommand.CommandText = """
             SELECT DependencyFeatureID, DependencyFeatureName
-            FROM PackageDependencyFeaturesV2
-            WHERE PackageDependencyFeaturesV2.DependencyPairID = $pairId;
+            FROM PackageDependencyFeatures
+            WHERE PackageDependencyFeatures.DependencyPairID = $pairId;
         """;
 
         _selectFeaturesPairId = _selectFeaturesCommand.CreateParameter();
@@ -855,9 +855,9 @@ public class PackageDepedencyFeatureCommands
         _selectOptionalsCommand = connection.CreateCommand();
         _selectOptionalsCommand.CommandText = """
             SELECT PackageFeatures.FeatureName
-            FROM PackageDependencyFeatureOptionalsV2, PackageFeatures
-            WHERE PackageDependencyFeatureOptionalsV2.DependencyFeatureID = $dependencyFeature
-            AND PackageDependencyFeatureOptionalsV2.PackageFeatureID = PackageFeatures.PackageFeatureID;
+            FROM PackageDependencyFeatureOptionals, PackageFeatures
+            WHERE PackageDependencyFeatureOptionals.DependencyFeatureID = $dependencyFeature
+            AND PackageDependencyFeatureOptionals.PackageFeatureID = PackageFeatures.PackageFeatureID;
         """;
 
         _selectOptionalsDependencyFeatureId = _selectOptionalsCommand.CreateParameter();
@@ -866,7 +866,7 @@ public class PackageDepedencyFeatureCommands
 
         _insertFeaturesCommand = connection.CreateCommand();
         _insertFeaturesCommand.CommandText = """
-            INSERT INTO PackageDependencyFeaturesV2
+            INSERT INTO PackageDependencyFeatures
             VALUES (NULL, $packagePairId, $featureName)
             RETURNING DependencyFeatureID;
         """;
@@ -881,12 +881,12 @@ public class PackageDepedencyFeatureCommands
 
         _insertOptionalsCommand = connection.CreateCommand();
         _insertOptionalsCommand.CommandText = """
-            INSERT INTO PackageDependencyFeatureOptionalsV2
+            INSERT INTO PackageDependencyFeatureOptionals
             SELECT NULL, $dependencyFeature, PackageFeatures.PackageFeatureID
-            FROM PackageDependencyFeaturesV2, PackageDependenciesV2, PackageFeatures
-            WHERE PackageDependencyFeaturesV2.DependencyFeatureID = $dependencyFeature
-            AND PackageDependencyFeaturesV2.DependencyPairID = PackageDependenciesV2.DependencyPairID
-            AND PackageDependenciesV2.PackageVersionID = PackageFeatures.PackageVersionID
+            FROM PackageDependencyFeatures, PackageDependencies, PackageFeatures
+            WHERE PackageDependencyFeatures.DependencyFeatureID = $dependencyFeature
+            AND PackageDependencyFeatures.DependencyPairID = PackageDependencies.DependencyPairID
+            AND PackageDependencies.PackageVersionID = PackageFeatures.PackageVersionID
             AND PackageFeatures.FeatureName = $featureName
             RETURNING FeatureOptionalID;
         """;

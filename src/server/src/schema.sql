@@ -27,44 +27,27 @@ CREATE TABLE PackageFeatures (
     FeatureName VARCHAR(32)
 );
 
-CREATE TABLE PackageDependenciesV2 (
+CREATE TABLE PackageDependencies (
     DependencyPairID INTEGER PRIMARY KEY,
     PackageVersionID INT,
     DependencyID INT,
-    DependencyVersions VARCHAR(16),
-);
-
-CREATE TABLE PackageDependencyOptionalsV2 (
-    DependencyOptionalID INTEGER PRIMARY KEY,
-    DependencyPairID INT,
-    PackageFeatureID INT,
-);
-
-CREATE TABLE PackageDependencyFeaturesV2 (
-    DependencyFeatureID INTEGER PRIMARY KEY,
-    DependencyPairID INT,
-    DependencyFeatureName VARCHAR(32),
-);
-
-CREATE TABLE PackageDependencyFeatureOptionalsV2 (
-    FeatureOptionalID INTEGER PRIMARY KEY,
-    DependencyFeatureID INT,
-    PackageFeatureID INT,
-);
-
-CREATE TABLE PackageDependencies (
-    PackagePairID INTEGER PRIMARY KEY,
-    PackageVersionID INT,
-    DependencyVersionID INT
+    DependencyVersions VARCHAR(16)
 );
 
 CREATE TABLE PackageDependencyOptionals (
-    PackagePairID INT,
-    FeatureID INT
+    DependencyOptionalID INTEGER PRIMARY KEY,
+    DependencyPairID INT,
+    PackageFeatureID INT
 );
 
 CREATE TABLE PackageDependencyFeatures (
-    PackagePairID INT,
+    DependencyFeatureID INTEGER PRIMARY KEY,
+    DependencyPairID INT,
+    DependencyFeatureName VARCHAR(32)
+);
+
+CREATE TABLE PackageDependencyFeatureOptionals (
+    FeatureOptionalID INTEGER PRIMARY KEY,
     DependencyFeatureID INT,
     PackageFeatureID INT
 );
