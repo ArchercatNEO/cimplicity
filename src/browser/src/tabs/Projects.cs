@@ -96,8 +96,6 @@ public class ProjectsTab
         git.Start();
         git.WaitForExit();
         string treeHashHex = git.StandardOutput.ReadToEnd().Trim();
-        Console.WriteLine($"Tree hash: {treeHashHex}");
-
         byte[] treeHashBase64Bytes = Convert.FromHexString(treeHashHex);
         string treeHashBase64 = Convert.ToBase64String(treeHashBase64Bytes);
         return $"sha1-{treeHashBase64}";

@@ -985,7 +985,6 @@ public class PackageDepedencyFeatureCommands
         SqliteDataReader reader;
         foreach (var (feature, enablers) in dependency.Features)
         {
-            Console.WriteLine($"{dependency.Name} = {feature}");
             _insertFeaturesName.Value = feature;
 
             try

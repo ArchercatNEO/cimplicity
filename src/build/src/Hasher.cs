@@ -68,7 +68,6 @@ public class Hasher
 
         // Obtain information from SHA256 hashes
         byte[] xorInput = SHA256.HashData(bytes);
-        Console.WriteLine(string.Join(" ", xorInput));
 
         byte[] xorOutput = new byte[20];
         for (int i = 0; i < xorInput.Length; i++)
