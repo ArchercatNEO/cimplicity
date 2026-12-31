@@ -86,6 +86,21 @@ public class ProjectsTab
         return _view;
     }
 
+    private string GetGitHash(Configuration metadata)
+    {
+        Process git = new();
+        git.StartInfo.FileName = "git";
+        git.StartInfo.Arguments = $"rev-parse {metadata.Rev}^{{tree}}";
+        git.StartInfo.RedirectStandardOutput = true;
+
+        git.Start();
+        git.WaitForExit();
+        string treeHashHex = git.StandardOutput.ReadToEnd().Trim();
+        byte[] treeHashBase64Bytes = Convert.FromHexString(treeHashHex);
+        string treeHashBase64 = Convert.ToBase64String(treeHashBase64Bytes);
+        return $"sha1-{treeHashBase64}";
+    }
+
     private void ReloadAttrs()
     {
         string? projectPath = Environment.GetEnvironmentVariable("NIX_ATTRS_LOCAL_JSON_FILE");
@@ -143,52 +158,39 @@ public class ProjectsTab
                     dependencies.Add(dependency);
                 }
 
-                string root = Directory.GetCurrentDirectory();
-                bool foundGit = false;
-                while (!foundGit)
+                PackageMetadata publish = new()
                 {
-                    string[] subdirs = Directory.GetDirectories(root);
-                    foreach (string subdir in subdirs)
-                    {
-                        string dirName = System.IO.Path.GetFileName(subdir);
-                        if (dirName == ".git")
-                        {
-                            foundGit = true;
-                            break;
-                        }   
-                    }
-
-                    if (!foundGit)
-                    {
-                        root = Directory.GetParent(root).FullName;
-                    }
-                }
-                
-                string head = root + "/.git/ORIG_HEAD";
-                string hash = File.ReadAllText(head).Trim();
-
-                PackagePublish publish = new()
-                {
-                    Url = package.Repository,
-                    Description = package.Description,
                     Name = package.Name,
+                    Repository = package.Repository,
+                    Summary = package.Description,
                     Version = package.Version,
-                    Hash = hash,
+                    Revision = package.Rev,
+                    Hash = GetGitHash(package),
                     Features = package.Features,
                     Dependencies = dependencies,
                 };
 
-                _repository.PublishPackage("", publish);
+                try
+                {
+                    _repository.PublishV1("", publish);
+                    _packageLog.Text = $"Published {package.Name} v{package.Version}";
+                    _packageLog.Foreground = Brushes.Black;
+                }
+                catch (CimplicityBrowserException e)
+                {
+                    _packageLog.Text = e.Message;
+                    _packageLog.Foreground = Brushes.Red;
+                }
             }, (_, _) =>
             {
                 Process nix = new Process();
                 nix.StartInfo.FileName = "nix";
                 nix.StartInfo.Arguments = $"run .#{name}";
                 nix.StartInfo.RedirectStandardOutput = true;
-                
+
                 nix.Start();
                 nix.WaitForExit();
-                
+
                 _packageLog.Text = nix.StandardOutput.ReadToEnd();
             });
 

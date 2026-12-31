@@ -6,8 +6,8 @@
   <Folder Name="/src/build/">
     <Project Path="src/build/src/Cimplicity.Build.csproj" />
   </Folder>
-  <Folder Name="/src/cold_storage/">
-    <Project Path="src/cold_storage/src/ColdStorage.csproj" />
+  <Folder Name="/src/server/">
+    <Project Path="src/server/src/Cimplicity.Server.csproj" />
   </Folder>
   <Folder Name="/src/types/">
     <Project Path="src/types/src/Cimplicity.Types.csproj" />

@@ -1,10 +1,11 @@
 using System.Diagnostics;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Cimplicity.Types;
 using Microsoft.Data.Sqlite;
 
-namespace ColdStorage;
+namespace Cimplicity.Server;
 
 public class AuthorCommands
 {
@@ -20,11 +21,8 @@ public class AuthorCommands
         insertCommand = connection.CreateCommand();
         insertCommand.CommandText = """
             INSERT INTO Authors
-            VALUES(NULL, $username, $passwordHash, $passwordSalt);
-
-            SELECT UserID
-            FROM Authors
-            WHERE Authors.Username = $username;
+            VALUES(NULL, $username, $passwordHash, $passwordSalt)
+            RETURNING UserID;
         """;
 
         insertUsername = insertCommand.CreateParameter();
@@ -41,7 +39,7 @@ public class AuthorCommands
 
         selectCommand = connection.CreateCommand();
         selectCommand.CommandText = """
-            SELECT PasswordHash, PasswordSalt
+            SELECT UserID, PasswordHash, PasswordSalt
             FROM Authors
             WHERE Username = $username;
         """;
@@ -61,6 +59,33 @@ public class AuthorCommands
     {
         insertCommand.Transaction = null;
         selectCommand.Transaction = null;
+    }
+
+    public struct User
+    {
+        public int userId;
+        public string passwordHash;
+        public string passwordSalt;
+    }
+
+    public User? GetUser(string username)
+    {
+        selectUsername.Value = username;
+
+        SqliteDataReader reader = selectCommand.ExecuteReader();
+        if (!reader.Read())
+        {
+            reader.Close();
+            return null;
+        }
+
+        User user;
+        user.userId = reader.GetInt32(0);
+        user.passwordHash = reader.GetString(1);
+        user.passwordSalt = reader.GetString(2);
+        reader.Close();
+
+        return user;
     }
 
     public int Insert(string username, string password)
@@ -102,34 +127,12 @@ public class AuthorCommands
         return userId;
     }
 
-    public Error Login(string username, string password, out bool success)
+    public bool CompareHash(string plaintextPassword, string passwordHash, string passwordSalt)
     {
-        Debug.Assert(username != null);
-        Debug.Assert(password != null);
-
-        selectUsername.Value = username;
-
-        SqliteDataReader reader = selectCommand.ExecuteReader();
-        if (!reader.Read())
-        {
-            success = false;
-            return Error.NoSuchUser;
-        }
-
-        string expectedHash = reader.GetString(0);
-        string passwordSalt = reader.GetString(1);
-
-        byte[] passwordBytes = Encoding.ASCII.GetBytes(password + passwordSalt);
+        byte[] passwordBytes = Encoding.ASCII.GetBytes(plaintextPassword + passwordSalt);
         byte[] hashBytes = SHA256.HashData(passwordBytes);
         string hashString = Convert.ToBase64String(hashBytes);
-
-        success = expectedHash == hashString;
-        return Error.Ok;
-    }
-
-    public Error GetId(string username)
-    {
-        return Error.Ok;
+        return hashString == passwordHash;
     }
 }
 
@@ -143,13 +146,18 @@ public class PackageCommands
     private SqliteCommand selectCommand;
     private SqliteCommand _queryCommand;
     private SqliteParameter _queryPackageName;
+    private SqliteCommand _updateCommand;
+    private SqliteParameter _updatePackageId;
+    private SqliteParameter _updatePackageSummary;
+    private SqliteParameter _updatePackageRepository;
 
     public PackageCommands(SqliteConnection connection)
     {
         command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO Packages
-            VALUES(NULL, $userId, $packageName, $packageDescription, $url);
+            VALUES(NULL, $userId, $packageName, $packageDescription, $url)
+            RETURNING PackageID;
         """;
 
         userId = command.CreateParameter();
@@ -184,6 +192,25 @@ public class PackageCommands
         _queryPackageName = _queryCommand.CreateParameter();
         _queryPackageName.ParameterName = "packageName";
         _queryCommand.Parameters.Add(_queryPackageName);
+
+        _updateCommand = connection.CreateCommand();
+        _updateCommand.CommandText = """
+            UPDATE Packages
+            SET PackageDescription = $packageSummary, Url = $packageRepository
+            WHERE PackageID = $packageId; 
+        """;
+
+        _updatePackageId = _updateCommand.CreateParameter();
+        _updatePackageId.ParameterName = "packageId";
+        _updateCommand.Parameters.Add(_updatePackageId);
+
+        _updatePackageSummary = _updateCommand.CreateParameter();
+        _updatePackageSummary.ParameterName = "packageSummary";
+        _updateCommand.Parameters.Add(_updatePackageSummary);
+
+        _updatePackageRepository = _updateCommand.CreateParameter();
+        _updatePackageRepository.ParameterName = "packageRepository";
+        _updateCommand.Parameters.Add(_updatePackageRepository);
     }
 
     public void BeginTransaction(SqliteTransaction transaction)
@@ -191,6 +218,7 @@ public class PackageCommands
         command.Transaction = transaction;
         selectCommand.Transaction = transaction;
         _queryCommand.Transaction = transaction;
+        _updateCommand.Transaction = transaction;
     }
 
     public void EndTransaction()
@@ -198,26 +226,32 @@ public class PackageCommands
         command.Transaction = null;
         selectCommand.Transaction = null;
         _queryCommand.Transaction = null;
+        _updateCommand.Transaction = null;
     }
 
-    public Error Insert(int userId, PackagePublish package)
+    public int Insert(int userId, PackageMetadata package)
     {
         this.userId.Value = userId;
         this.packageName.Value = package.Name;
-        this.packageDescription.Value = package.Description;
-        this.url.Value = package.Url;
+        this.packageDescription.Value = package.Summary;
+        this.url.Value = package.Repository;
 
+        SqliteDataReader reader;
         try
         {
-            command.ExecuteNonQuery();
+            reader = command.ExecuteReader();
         }
         catch (Exception e)
         {
             Console.Error.WriteLine($"ERROR: PackageCommands::Insert: {e.Message}");
-            return Error.NoSuchPackage;
+            throw new ColdStorageException(HttpStatusCode.InternalServerError, "Internal Server Error", e);
         }
 
-        return Error.Ok;
+        reader.Read();
+        int packageId = reader.GetInt32(0);
+        reader.Close();
+
+        return packageId;
     }
 
     public struct Package
@@ -293,6 +327,15 @@ public class PackageCommands
 
         return true;
     }
+
+    public void UpdatePackage(Package package)
+    {
+        _updatePackageId.Value = package.id;
+        _updatePackageSummary.Value = package.description;
+        _updatePackageRepository.Value = package.url;
+
+        _updateCommand.ExecuteNonQuery();
+    }
 }
 
 public class PackageVersionCommands
@@ -302,13 +345,14 @@ public class PackageVersionCommands
     private SqliteCommand _insertCommand;
     private SqliteParameter _insertPackageId;
     private SqliteParameter _insertPackageVersion;
+    private SqliteParameter _insertPackageRevision;
     private SqliteParameter _insertPackageHash;
 
     public PackageVersionCommands(SqliteConnection connection)
     {
         _selectCommand = connection.CreateCommand();
         _selectCommand.CommandText = """
-            SELECT PackageVersionID, Version, Hash
+            SELECT PackageVersionID, Version, Revision, Hash
             FROM PackageVersions
             WHERE PackageVersions.PackageID = $packageId;
         """;
@@ -320,11 +364,8 @@ public class PackageVersionCommands
         _insertCommand = connection.CreateCommand();
         _insertCommand.CommandText = """
             INSERT INTO PackageVersions
-            VALUES (NULL, $packageId, $packageVersion, $packageHash);
-
-            SELECT PackageVersionID
-            FROM PackageVersions
-            WHERE Hash = $packageHash;
+            VALUES (NULL, $packageId, $packageVersion, $packageRevision, $packageHash)
+            RETURNING PackageVersionID;
         """;
 
         _insertPackageId = _insertCommand.CreateParameter();
@@ -334,6 +375,10 @@ public class PackageVersionCommands
         _insertPackageVersion = _insertCommand.CreateParameter();
         _insertPackageVersion.ParameterName = "packageVersion";
         _insertCommand.Parameters.Add(_insertPackageVersion);
+
+        _insertPackageRevision = _insertCommand.CreateParameter();
+        _insertPackageRevision.ParameterName = "packageRevision";
+        _insertCommand.Parameters.Add(_insertPackageRevision);
 
         _insertPackageHash = _insertCommand.CreateParameter();
         _insertPackageHash.ParameterName = "packageHash";
@@ -356,6 +401,7 @@ public class PackageVersionCommands
     {
         public int id;
         public string version;
+        public string revision;
         public string hash;
     }
 
@@ -380,7 +426,8 @@ public class PackageVersionCommands
             PackageVersion version = new();
             version.id = reader.GetInt32(0);
             version.version = reader.GetString(1);
-            version.hash = reader.GetString(2);
+            version.revision = reader.GetString(2);
+            version.hash = reader.GetString(3);
             versions.Add(version);
         }
 
@@ -389,10 +436,11 @@ public class PackageVersionCommands
         return versions;
     }
 
-    public int InsertPackage(int packageId, PackageVersionPublish package)
+    public int InsertPackage(int packageId, PackageMetadata package)
     {
         _insertPackageId.Value = packageId;
         _insertPackageVersion.Value = package.Version;
+        _insertPackageRevision.Value = package.Revision;
         _insertPackageHash.Value = package.Hash;
 
         SqliteDataReader reader;
@@ -498,7 +546,7 @@ public class PackageFeatureCommands
         return features;
     }
 
-    public List<int> InsertFeatures(int packageId, PackageVersionPublish package)
+    public List<int> InsertFeatures(int packageId, PackageMetadata package)
     {
         _insertPackageId.Value = packageId;
 
@@ -542,9 +590,9 @@ public class PackageDepedencyCommands
         _selectCommand = connection.CreateCommand();
         _selectCommand.CommandText = """
             SELECT DependencyPairID, PackageVersionID, Packages.PackageName, DependencyVersions
-            FROM PackageDependenciesV2, Packages
-            WHERE Packages.PackageID = PackageDependenciesV2.DependencyID
-            AND PackageDependenciesV2.PackageVersionID = $packageId
+            FROM PackageDependencies, Packages
+            WHERE Packages.PackageID = PackageDependencies.DependencyID
+            AND PackageDependencies.PackageVersionID = $packageId
         """;
 
         _selectPackageId = _selectCommand.CreateParameter();
@@ -553,15 +601,15 @@ public class PackageDepedencyCommands
 
         _insertCommand = connection.CreateCommand();
         _insertCommand.CommandText = """
-            INSERT INTO PackageDependenciesV2
+            INSERT INTO PackageDependencies
             SELECT NULL, $packageId, PackageID, $dependencyVersions
             FROM Packages
             WHERE PackageName = $dependencyName;
 
-            SELECT PackageDependenciesV2.DependencyPairID
-            FROM PackageDependenciesV2, Packages
-            WHERE PackageDependenciesV2.PackageVersionID = $packageId
-            AND PackageDependenciesV2.DependencyID = Packages.PackageID
+            SELECT PackageDependencies.DependencyPairID
+            FROM PackageDependencies, Packages
+            WHERE PackageDependencies.PackageVersionID = $packageId
+            AND PackageDependencies.DependencyID = Packages.PackageID
             AND Packages.PackageName = $dependencyName;
         """;
 
@@ -629,7 +677,7 @@ public class PackageDepedencyCommands
         return dependencies;
     }
 
-    public List<int> InsertDependencies(int packageId, PackageVersionPublish package)
+    public List<int> InsertDependencies(int packageId, PackageMetadata package)
     {
         _insertPackageId.Value = packageId;
 
@@ -673,9 +721,9 @@ public class PackageOptionalsCommands
         _selectCommand = connection.CreateCommand();
         _selectCommand.CommandText = """
             SELECT PackageFeatures.FeatureName
-            FROM PackageDependencyOptionalsV2, PackageFeatures
-            WHERE PackageFeatures.PackageFeatureID = PackageDependencyOptionalsV2.PackageFeatureID
-            AND PackageDependencyOptionalsV2.DependencyPairID = $packagePair
+            FROM PackageDependencyOptionals, PackageFeatures
+            WHERE PackageFeatures.PackageFeatureID = PackageDependencyOptionals.PackageFeatureID
+            AND PackageDependencyOptionals.DependencyPairID = $packagePair
         """;
 
         _selectPackagePair = _selectCommand.CreateParameter();
@@ -684,11 +732,11 @@ public class PackageOptionalsCommands
 
         _insertCommand = connection.CreateCommand();
         _insertCommand.CommandText = """
-            INSERT INTO PackageDependencyOptionalsV2
+            INSERT INTO PackageDependencyOptionals
             SELECT NULL, $packagePair, PackageFeatures.PackageFeatureID
-            FROM PackageDependenciesV2, PackageFeatures
-            WHERE PackageDependenciesV2.DependencyPairID = $packagePair
-            AND PackageDependenciesV2.PackageVersionID = PackageFeatures.PackageVersionID
+            FROM PackageDependencies, PackageFeatures
+            WHERE PackageDependencies.DependencyPairID = $packagePair
+            AND PackageDependencies.PackageVersionID = PackageFeatures.PackageVersionID
             AND PackageFeatures.FeatureName = $featureName
             RETURNING DependencyOptionalID;
         """;
@@ -796,8 +844,8 @@ public class PackageDepedencyFeatureCommands
         _selectFeaturesCommand = connection.CreateCommand();
         _selectFeaturesCommand.CommandText = """
             SELECT DependencyFeatureID, DependencyFeatureName
-            FROM PackageDependencyFeaturesV2
-            WHERE PackageDependencyFeaturesV2.DependencyPairID = $pairId;
+            FROM PackageDependencyFeatures
+            WHERE PackageDependencyFeatures.DependencyPairID = $pairId;
         """;
 
         _selectFeaturesPairId = _selectFeaturesCommand.CreateParameter();
@@ -807,9 +855,9 @@ public class PackageDepedencyFeatureCommands
         _selectOptionalsCommand = connection.CreateCommand();
         _selectOptionalsCommand.CommandText = """
             SELECT PackageFeatures.FeatureName
-            FROM PackageDependencyFeatureOptionalsV2, PackageFeatures
-            WHERE PackageDependencyFeatureOptionalsV2.DependencyFeatureID = $dependencyFeature
-            AND PackageDependencyFeatureOptionalsV2.PackageFeatureID = PackageFeatures.PackageFeatureID;
+            FROM PackageDependencyFeatureOptionals, PackageFeatures
+            WHERE PackageDependencyFeatureOptionals.DependencyFeatureID = $dependencyFeature
+            AND PackageDependencyFeatureOptionals.PackageFeatureID = PackageFeatures.PackageFeatureID;
         """;
 
         _selectOptionalsDependencyFeatureId = _selectOptionalsCommand.CreateParameter();
@@ -818,7 +866,7 @@ public class PackageDepedencyFeatureCommands
 
         _insertFeaturesCommand = connection.CreateCommand();
         _insertFeaturesCommand.CommandText = """
-            INSERT INTO PackageDependencyFeaturesV2
+            INSERT INTO PackageDependencyFeatures
             VALUES (NULL, $packagePairId, $featureName)
             RETURNING DependencyFeatureID;
         """;
@@ -833,12 +881,12 @@ public class PackageDepedencyFeatureCommands
 
         _insertOptionalsCommand = connection.CreateCommand();
         _insertOptionalsCommand.CommandText = """
-            INSERT INTO PackageDependencyFeatureOptionalsV2
+            INSERT INTO PackageDependencyFeatureOptionals
             SELECT NULL, $dependencyFeature, PackageFeatures.PackageFeatureID
-            FROM PackageDependencyFeaturesV2, PackageDependenciesV2, PackageFeatures
-            WHERE PackageDependencyFeaturesV2.DependencyFeatureID = $dependencyFeature
-            AND PackageDependencyFeaturesV2.DependencyPairID = PackageDependenciesV2.DependencyPairID
-            AND PackageDependenciesV2.PackageVersionID = PackageFeatures.PackageVersionID
+            FROM PackageDependencyFeatures, PackageDependencies, PackageFeatures
+            WHERE PackageDependencyFeatures.DependencyFeatureID = $dependencyFeature
+            AND PackageDependencyFeatures.DependencyPairID = PackageDependencies.DependencyPairID
+            AND PackageDependencies.PackageVersionID = PackageFeatures.PackageVersionID
             AND PackageFeatures.FeatureName = $featureName
             RETURNING FeatureOptionalID;
         """;
@@ -937,7 +985,6 @@ public class PackageDepedencyFeatureCommands
         SqliteDataReader reader;
         foreach (var (feature, enablers) in dependency.Features)
         {
-            Console.WriteLine($"{dependency.Name} = {feature}");
             _insertFeaturesName.Value = feature;
 
             try

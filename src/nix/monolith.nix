@@ -286,7 +286,7 @@ let
           features
           dependencies
           ;
-        inherit (manifest) version;
+        inherit (manifest) version rev;
 
         name = manifest.pname;
       };

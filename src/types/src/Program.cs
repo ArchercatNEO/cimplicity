@@ -25,6 +25,7 @@ public class Configuration
     public string? Description { get; set; }
     public string? Repository { get; set; }
     public required string Version { get; set; }
+    public required string Rev { get; set; }
     public required string Src { get; set; }
     public required List<string> Features { get; set; }
     public required Dependencies Dependencies { get; set; }
