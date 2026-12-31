@@ -170,7 +170,17 @@ public class ProjectsTab
                     Dependencies = dependencies,
                 };
 
-                _repository.PublishV1("", publish);
+                try
+                {
+                    _repository.PublishV1("", publish);
+                    _packageLog.Text = $"Published {package.Name} v{package.Version}";
+                    _packageLog.Foreground = Brushes.Black;
+                }
+                catch (CimplicityBrowserException e)
+                {
+                    _packageLog.Text = e.Message;
+                    _packageLog.Foreground = Brushes.Red;
+                }
             }, (_, _) =>
             {
                 Process nix = new Process();

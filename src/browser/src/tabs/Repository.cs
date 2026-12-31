@@ -108,7 +108,7 @@ public class RepositoryTab
         }
         catch (CimplicityBrowserException e)
         {
-            _authResult.Text = e.ErrorDescription;
+            _authResult.Text = e.Message;
             _authResult.Foreground = Brushes.Red;
             return;
         }

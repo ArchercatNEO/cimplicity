@@ -85,7 +85,7 @@ public class Repository : IRepository
         return sessionToken;
     }
 
-    public Dictionary<string, Package>? GetPackages()
+    public Dictionary<string, Package> GetPackages()
     {
         HttpRequestMessage request = new()
         {
@@ -100,8 +100,7 @@ public class Repository : IRepository
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"ERROR: {e.Message}");
-            return null;
+            throw new CimplicityBrowserException(e);
         }
 
         var stream = response.Content.ReadAsStream();
@@ -115,7 +114,7 @@ public class Repository : IRepository
         var maybePackages = JsonSerializer.Deserialize<Dictionary<string, Package>>(stream, deserializeOptions);
         if (maybePackages == null)
         {
-            Console.Error.WriteLine("ERROR: Bad JSON.");
+            throw new CimplicityBrowserException("ERROR: Bad Server JSON.");
         }
 
         return maybePackages;
@@ -135,6 +134,24 @@ public class Repository : IRepository
         request.RequestUri = new Uri("/publish", UriKind.Relative);
         request.Content = new StringContent(content, Encoding.UTF8, "application/json");
 
-        _client.Send(request);
+        HttpResponseMessage response;
+        try
+        {
+            response = _client.Send(request);
+        }
+        catch (Exception e)
+        {
+            throw new CimplicityBrowserException(e);
+        }
+
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            Stream stream = response.Content.ReadAsStream();
+            byte[] buffer = new byte[stream.Length];
+            int read = stream.Read(buffer, 0, (int)stream.Length);
+            Debug.Assert(read == stream.Length);
+            string error = Encoding.UTF8.GetString(buffer);
+            throw new CimplicityBrowserException(error);
+        }
     }
 }
