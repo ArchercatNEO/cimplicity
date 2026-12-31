@@ -123,15 +123,18 @@ app.MapPost("/publish", async (HttpContext context, Database db) =>
     bool loggedIn = context.Request.Cookies.TryGetValue("SessionToken", out string? token);
     if (token == null)
     {
-        context.Response.StatusCode = 400;
+        context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+        context.Response.ContentType = "text/plain";
+        await context.Response.WriteAsync("Must be logged in to publish.");
         return;
     }
 
     PackageMetadata? package = await JsonSerializer.DeserializeAsync<PackageMetadata>(context.Request.Body, deserializeOptions);
     if (package is null)
     {
-        // Bad Request
-        context.Response.StatusCode = 400;
+        context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+        context.Response.ContentType = "text/plain";
+        await context.Response.WriteAsync("Bad publish JSON.");
         return;
     }
 
@@ -140,6 +143,16 @@ app.MapPost("/publish", async (HttpContext context, Database db) =>
     try
     {
         db.PublishV1(token, package);
+    }
+    catch (ColdStorageException e)
+    {
+        Console.Error.WriteLine($"ERROR: Rolling back: {e.Message}");
+        db.RollbackTransaction();
+
+        context.Response.StatusCode = (int)e.ErrorCode;
+        context.Response.ContentType = "text/plain";
+        await context.Response.WriteAsync(e.ErrorDescription);
+        return;
     }
     catch (Exception e)
     {
